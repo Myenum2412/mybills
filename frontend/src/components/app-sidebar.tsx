@@ -1,7 +1,6 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
 import {
   BarChart3Icon,
   FileSpreadsheetIcon,
@@ -23,70 +22,6 @@ import {
   SidebarHeader,
   SidebarRail,
 } from "@/components/ui/sidebar";
-import { api } from "@/lib/api";
-import type { HealthResponse } from "@/lib/types";
-
-function DbStatus() {
-  const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [offline, setOffline] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const load = () => {
-      api
-        .health()
-        .then((result) => {
-          if (!cancelled) {
-            setHealth(result);
-            setOffline(false);
-          }
-        })
-        .catch(() => {
-          if (!cancelled) {
-            setHealth(null);
-            setOffline(true);
-          }
-        });
-    };
-
-    load();
-    const timer = setInterval(load, 30000);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, []);
-
-  let statusClass = "pending";
-  let statusMain = "Connecting…";
-  let statusSub = "checking database";
-
-  if (offline) {
-    statusClass = "down";
-    statusMain = "API offline";
-    statusSub = "backend unreachable";
-  } else if (health) {
-    statusClass = "up";
-    const pgrustVersion = health.version.match(/pgrust\s+([^,)]+)/i)?.[1];
-    if (health.database === "pgrust") {
-      statusMain = pgrustVersion ? `pgrust ${pgrustVersion}` : "pgrust";
-    } else {
-      statusMain = health.database;
-    }
-    statusSub = "database connected";
-  }
-
-  return (
-    <div className={`db-status db-${statusClass}`} title={health?.version}>
-      <span className="db-dot" aria-hidden="true" />
-      <span className="db-text">
-        <span>{statusMain}</span>
-        <small>{statusSub}</small>
-      </span>
-    </div>
-  );
-}
 
 export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
   const pathname = usePathname();
@@ -163,9 +98,6 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
       </SidebarContent>
 
       <SidebarFooter>
-        <div className="px-1 pb-1 group-data-[collapsible=icon]:hidden">
-          <DbStatus />
-        </div>
         <NavUser />
       </SidebarFooter>
       <SidebarRail />

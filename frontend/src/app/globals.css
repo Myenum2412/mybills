@@ -155,56 +155,6 @@ ul {
 
 /* ---------------------------------------------------------------- shell */
 
-.db-status {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 11px 12px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  font-size: 12.5px;
-}
-
-.db-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: #8fae9d;
-}
-
-.db-up .db-dot {
-  background: #5fd39b;
-  box-shadow: 0 0 0 3px rgba(95, 211, 155, 0.18);
-}
-
-.db-down .db-dot {
-  background: #f08a7a;
-  box-shadow: 0 0 0 3px rgba(240, 138, 122, 0.18);
-}
-
-.db-text {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.3;
-  min-width: 0;
-}
-
-.db-text span {
-  color: #eef5f0;
-  font-weight: 600;
-  font-size: 12.5px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.db-text small {
-  color: #8fae9d;
-  font-size: 11px;
-}
-
 .app-main {
   width: 100%;
   max-width: none;

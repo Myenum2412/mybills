@@ -38,10 +38,13 @@ function AuthSplash({ message }: { message: string }) {
 
 function sectionName(pathname: string): string {
   if (pathname.startsWith("/invoices")) return "Invoice";
+  if (pathname.startsWith("/customers/new")) return "Customer form";
   if (pathname.startsWith("/customers")) return "Customers";
   if (pathname.startsWith("/quotations/new")) return "Quotation form";
   if (pathname.startsWith("/quotations")) return "Quotations";
+  if (pathname.startsWith("/stocks/new")) return "Stock form";
   if (pathname.startsWith("/stocks")) return "Stocks";
+  if (pathname.startsWith("/petty-cash/new")) return "Petty cash form";
   if (pathname.startsWith("/petty-cash")) return "Petty Cash";
   if (pathname.startsWith("/reports")) return "Reports";
   if (pathname.startsWith("/settings")) return "Settings";
