@@ -1,0 +1,139 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, type ReactNode } from "react";
+
+import { AppSidebar } from "@/components/app-sidebar";
+import { useAuth } from "@/components/AuthProvider";
+import { IconWallet } from "@/components/Icons";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb";
+import { Separator } from "@/components/ui/separator";
+import {
+  SidebarInset,
+  SidebarProvider,
+  SidebarTrigger,
+} from "@/components/ui/sidebar";
+
+function AuthSplash({ message }: { message: string }) {
+  return (
+    <div className="auth-splash" role="status" aria-live="polite">
+      <div className="auth-splash-inner">
+        <span className="auth-splash-mark">
+          <IconWallet width={22} height={22} />
+        </span>
+        <span className="auth-splash-name">MyBills</span>
+        <span className="auth-splash-msg">{message}</span>
+      </div>
+    </div>
+  );
+}
+
+function sectionName(pathname: string): string {
+  if (pathname.startsWith("/invoices")) return "Invoice";
+  if (pathname.startsWith("/customers")) return "Customers";
+  if (pathname.startsWith("/quotations/new")) return "Quotation form";
+  if (pathname.startsWith("/quotations")) return "Quotations";
+  if (pathname.startsWith("/stocks")) return "Stocks";
+  if (pathname.startsWith("/petty-cash")) return "Petty Cash";
+  if (pathname.startsWith("/reports")) return "Reports";
+  if (pathname.startsWith("/settings")) return "Settings";
+  if (pathname.startsWith("/profile")) return "Profile";
+  if (pathname.startsWith("/users")) return "Users";
+  if (pathname.startsWith("/dashboard")) return "Dashboard";
+  return "Workspace";
+}
+
+export default function AppShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const { status } = useAuth();
+
+  const isLogin = pathname.startsWith("/login");
+
+  useEffect(() => {
+    if (status === "loading") return;
+
+    if (isLogin) {
+      if (status === "authenticated") {
+        router.replace("/dashboard");
+      }
+      return;
+    }
+
+    if (status === "unauthenticated") {
+      router.replace("/login");
+      return;
+    }
+
+    if (pathname === "/") {
+      router.replace("/dashboard");
+    }
+  }, [status, isLogin, pathname, router]);
+
+  if (status === "loading") {
+    return <AuthSplash message="Checking your session…" />;
+  }
+
+  // The login page is a standalone split-screen layout (shadcn login-02).
+  if (isLogin) {
+    return status === "authenticated" ? (
+      <AuthSplash message="Taking you to your dashboard…" />
+    ) : (
+      <>{children}</>
+    );
+  }
+
+  if (status === "unauthenticated") {
+    return <AuthSplash message="Redirecting to sign in…" />;
+  }
+
+  if (pathname === "/") {
+    return <AuthSplash message="Opening your dashboard…" />;
+  }
+
+  const section = sectionName(pathname);
+  const isFullBleed = pathname.startsWith("/profile");
+
+  return (
+    <SidebarProvider>
+      <AppSidebar />
+      <SidebarInset className="min-h-svh w-full flex-1 bg-transparent">
+        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b border-border/70 bg-background/80 px-4 backdrop-blur transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12">
+          <SidebarTrigger className="-ml-1" />
+          <Separator
+            orientation="vertical"
+            className="mr-1 data-vertical:h-4 data-vertical:self-auto"
+          />
+          <Breadcrumb>
+            <BreadcrumbList>
+              <BreadcrumbItem className="hidden md:block">
+                <BreadcrumbLink asChild>
+                  <Link href="/dashboard">MyBills</Link>
+                </BreadcrumbLink>
+              </BreadcrumbItem>
+              <BreadcrumbSeparator className="hidden md:block" />
+              <BreadcrumbItem>
+                <BreadcrumbPage>{section}</BreadcrumbPage>
+              </BreadcrumbItem>
+            </BreadcrumbList>
+          </Breadcrumb>
+        </header>
+        {isFullBleed ? (
+          <div className="flex min-h-[calc(100svh-3.5rem)] w-full flex-1 flex-col group-has-data-[collapsible=icon]/sidebar-wrapper:min-h-[calc(100svh-3rem)]">
+            {children}
+          </div>
+        ) : (
+          <div className="app-main">{children}</div>
+        )}
+      </SidebarInset>
+    </SidebarProvider>
+  );
+}

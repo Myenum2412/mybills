@@ -1,0 +1,261 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { Eye, FilePlus2, Pencil, Search, Trash2 } from "lucide-react";
+
+import { useApp } from "@/components/AppProvider";
+import { useAuth } from "@/components/AuthProvider";
+import Stats07 from "@/components/stats-07";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { formatMoney } from "@/lib/format";
+import {
+  calculateQuotationTotals,
+  loadQuotations,
+  saveQuotations,
+  type QuotationData,
+} from "@/lib/quotation";
+
+function QuotationsListInner({ orgId }: { orgId: number }) {
+  const { notify } = useApp();
+  const [saved, setSaved] = React.useState<QuotationData[]>(() =>
+    loadQuotations(orgId),
+  );
+  const [query, setQuery] = React.useState("");
+
+  const totalValue = React.useMemo(
+    () =>
+      saved.reduce(
+        (sum, item) => sum + calculateQuotationTotals(item).grandTotal,
+        0,
+      ),
+    [saved],
+  );
+  const withGstCount = React.useMemo(
+    () => saved.filter((item) => Number(item.gstPercentage) > 0).length,
+    [saved],
+  );
+  const withPaymentCount = React.useMemo(
+    () =>
+      saved.filter((item) =>
+        item.paymentTerms.some((t) => Number(t.percentage) > 0),
+      ).length,
+    [saved],
+  );
+  const pct = (part: number) =>
+    saved.length > 0 ? (part / saved.length) * 100 : 0;
+
+  const filteredSaved = React.useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return saved;
+    return saved.filter(
+      (item) =>
+        item.quotationNumber.toLowerCase().includes(q) ||
+        item.customerName.toLowerCase().includes(q) ||
+        item.projectName.toLowerCase().includes(q) ||
+        item.projectLocation.toLowerCase().includes(q),
+    );
+  }, [saved, query]);
+
+  function handleDeleteSaved(id: string) {
+    const nextList = saved.filter((item) => item.id !== id);
+    try {
+      saveQuotations(orgId, nextList);
+      setSaved(nextList);
+      notify("Quotation deleted");
+    } catch {
+      notify("Couldn't delete quotation in this browser", "error");
+    }
+  }
+
+  return (
+    <div className="page">
+      <header className="mb-6 grid grid-cols-1 items-center gap-4 lg:grid-cols-[1fr_minmax(260px,360px)_1fr]">
+        <div>
+          <p className="eyebrow">Sales</p>
+          <h1
+            className="text-[clamp(34px,4vw,44px)] leading-[1.05] font-normal tracking-[-0.01em]"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            Quotations
+          </h1>
+          <p className="page-sub">
+            Prepare, calculate, save, preview, and print equipment and
+            installation quotations.
+          </p>
+        </div>
+
+        <div className="relative mx-auto w-full max-w-sm">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <Input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search saved quotations…"
+            aria-label="Search saved quotations"
+            className="h-9 bg-card pl-8 text-sm"
+          />
+        </div>
+
+        <div className="flex items-center gap-2 lg:justify-end">
+          <Button size="sm" asChild>
+            <Link href="/quotations/new">
+              <FilePlus2 className="size-3.5" aria-hidden="true" />
+              New quotation
+            </Link>
+          </Button>
+        </div>
+      </header>
+
+      <Stats07
+        ariaLabel="Quotation statistics"
+        items={[
+          {
+            name: "Saved quotes",
+            percent: saved.length > 0 ? 100 : 0,
+            value: String(saved.length),
+            detail:
+              saved.length === 1
+                ? "1 saved quotation"
+                : `${saved.length} saved quotations`,
+            fill: "var(--chart-1)",
+          },
+          {
+            name: "Total value",
+            percent: totalValue > 0 ? 100 : 0,
+            value: formatMoney(totalValue),
+            detail: "Combined project total",
+            fill: "var(--chart-2)",
+          },
+          {
+            name: "With GST",
+            percent: pct(withGstCount),
+            value: String(withGstCount),
+            detail: `${withGstCount} of ${saved.length}`,
+            fill: "var(--chart-3)",
+          },
+          {
+            name: "Payment plan",
+            percent: pct(withPaymentCount),
+            value: String(withPaymentCount),
+            detail: `${withPaymentCount} configured`,
+            fill: "var(--chart-4)",
+          },
+        ]}
+      />
+
+      <div className="flex flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card shadow-[var(--shadow-card)]">
+        {filteredSaved.length === 0 ? (
+          <div className="empty-state flex-1">
+            <div className="empty-icon">
+              <FilePlus2 className="size-5" aria-hidden="true" />
+            </div>
+            <h3>
+              {saved.length === 0
+                ? "No saved quotations yet"
+                : "No quotations match your search"}
+            </h3>
+            <p>
+              {saved.length === 0
+                ? "Open the quotation form on a separate page to create and calculate a new quotation."
+                : "Try a different quotation number, customer, or project name."}
+            </p>
+            {saved.length === 0 && (
+              <Button size="sm" className="mt-3" asChild>
+                <Link href="/quotations/new">
+                  <FilePlus2 className="size-3.5" aria-hidden="true" />
+                  New quotation
+                </Link>
+              </Button>
+            )}
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-border bg-muted/40 text-left text-xs uppercase tracking-[0.05em] text-muted-foreground">
+                  <th className="px-4 py-3 font-medium">Quotation No.</th>
+                  <th className="px-4 py-3 font-medium">Date</th>
+                  <th className="px-4 py-3 font-medium">Customer</th>
+                  <th className="px-4 py-3 font-medium">Project</th>
+                  <th className="px-4 py-3 text-right font-medium">
+                    Grand Total
+                  </th>
+                  <th className="px-4 py-3 text-right font-medium">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredSaved.map((item) => {
+                  const grandTotal =
+                    calculateQuotationTotals(item).grandTotal;
+                  return (
+                    <tr
+                      key={item.id}
+                      className="border-b border-border last:border-b-0 hover:bg-muted/20"
+                    >
+                      <td className="px-4 py-3 font-medium text-foreground">
+                        {item.quotationNumber}
+                      </td>
+                      <td className="px-4 py-3 text-muted-foreground tabular-nums">
+                        {item.quotationDate}
+                      </td>
+                      <td className="px-4 py-3 text-foreground">
+                        {item.customerName}
+                      </td>
+                      <td className="px-4 py-3 text-muted-foreground">
+                        {item.projectName}
+                      </td>
+                      <td className="px-4 py-3 text-right font-medium text-foreground tabular-nums">
+                        {formatMoney(grandTotal)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex justify-end gap-1">
+                          <Link
+                            href={`/quotations/new?id=${encodeURIComponent(item.id)}&mode=preview`}
+                            aria-label={`Preview ${item.quotationNumber}`}
+                            className="icon-btn size-8"
+                            title="Preview & Print"
+                          >
+                            <Eye className="size-4" aria-hidden="true" />
+                          </Link>
+                          <Link
+                            href={`/quotations/new?id=${encodeURIComponent(item.id)}`}
+                            aria-label={`Edit ${item.quotationNumber}`}
+                            className="icon-btn size-8"
+                            title="Edit"
+                          >
+                            <Pencil className="size-4" aria-hidden="true" />
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSaved(item.id)}
+                            aria-label={`Delete ${item.quotationNumber}`}
+                            className="icon-btn size-8 hover:text-destructive"
+                            title="Delete"
+                          >
+                            <Trash2 className="size-4" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function QuotationsPage() {
+  const { auth } = useAuth();
+  const orgId = auth?.activeOrgId ?? auth?.organizations[0]?.id ?? 0;
+  if (!auth || !orgId) return null;
+  return <QuotationsListInner key={orgId} orgId={orgId} />;
+}
