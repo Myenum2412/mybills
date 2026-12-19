@@ -11,18 +11,25 @@ import {
 } from "react";
 
 import { api, ApiError } from "@/lib/api";
-import type { AuthPayload } from "@/lib/types";
+import type { AuthPayload, LoginResponse } from "@/lib/types";
 
 export type AuthStatus = "loading" | "authenticated" | "unauthenticated";
 
 interface AuthContextValue {
   status: AuthStatus;
   auth: AuthPayload | null;
-  login: (email: string, password: string) => Promise<AuthPayload>;
+  login: (
+    email: string,
+    password: string,
+    rememberMe?: boolean,
+  ) => Promise<LoginResponse>;
+  adoptAuth: (payload: AuthPayload) => void;
   logout: () => Promise<void>;
   switchOrg: (orgId: number) => Promise<AuthPayload>;
   createOrg: (name: string) => Promise<AuthPayload>;
   refreshAuth: () => Promise<void>;
+  canManageUsers: boolean;
+  canManageRoles: boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -48,10 +55,12 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(
-    async (email: string, password: string) => {
-      const payload = await api.auth.login(email, password);
-      adopt(payload);
-      return payload;
+    async (email: string, password: string, rememberMe = true) => {
+      const response = await api.auth.login(email, password, rememberMe);
+      if ("user" in response) {
+        adopt(response);
+      }
+      return response;
     },
     [adopt],
   );
@@ -90,12 +99,17 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       adopt(payload);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
-        clearSession();
+        try {
+          const refreshed = await api.auth.refresh();
+          adopt(refreshed);
+        } catch {
+          clearSession();
+        }
       }
     }
   }, [adopt, clearSession]);
 
-  // Restore the session from the HttpOnly cookie on first load.
+  // Restore session from HttpOnly cookie; fall back once to refresh token cookie.
   useEffect(() => {
     let cancelled = false;
     api.auth
@@ -103,16 +117,21 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       .then((payload) => {
         if (!cancelled) adopt(payload);
       })
-      .catch(() => {
-        if (!cancelled) clearSession();
+      .catch(async () => {
+        if (cancelled) return;
+        try {
+          const refreshed = await api.auth.refresh();
+          if (!cancelled) adopt(refreshed);
+        } catch {
+          if (!cancelled) clearSession();
+        }
       });
     return () => {
       cancelled = true;
     };
   }, [adopt, clearSession]);
 
-  // Any protected API call that comes back 401 ends the local session; the
-  // shell then redirects to /login.
+  // Any protected API call that comes back 401 (after refresh failed) ends the local session.
   useEffect(() => {
     const onUnauthorized = () => clearSession();
     window.addEventListener("mybills:unauthorized", onUnauthorized);
@@ -120,17 +139,47 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("mybills:unauthorized", onUnauthorized);
   }, [clearSession]);
 
+  const activeOrg =
+    auth?.organizations.find((org) => org.id === auth.activeOrgId) ??
+    auth?.organizations[0] ??
+    null;
+
+  const canManageUsers = Boolean(
+    auth?.permissions?.canManageUsers ??
+      (activeOrg?.role === "owner" ||
+        activeOrg?.role === "general_admin" ||
+        activeOrg?.role === "admin"),
+  );
+  const canManageRoles = Boolean(
+    auth?.permissions?.canManageRoles ??
+      (activeOrg?.role === "owner" || activeOrg?.role === "general_admin"),
+  );
+
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
       auth,
       login,
+      adoptAuth: adopt,
       logout,
       switchOrg,
       createOrg,
       refreshAuth,
+      canManageUsers,
+      canManageRoles,
     }),
-    [status, auth, login, logout, switchOrg, createOrg, refreshAuth],
+    [
+      status,
+      auth,
+      login,
+      adopt,
+      logout,
+      switchOrg,
+      createOrg,
+      refreshAuth,
+      canManageUsers,
+      canManageRoles,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

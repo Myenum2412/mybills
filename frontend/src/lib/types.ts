@@ -77,12 +77,35 @@ export interface HealthResponse {
   time: string;
 }
 
-export type OrgRole = "owner" | "admin" | "member";
+export type OrgRole = string;
+
+export interface RoleDefinition {
+  slug: string;
+  label: string;
+  description: string;
+  canManageUsers: boolean;
+  canManageRoles: boolean;
+}
+
+export interface Permissions {
+  canManageUsers: boolean;
+  canManageRoles: boolean;
+}
+
+export interface AuthConfig {
+  googleEnabled: boolean;
+  googleClientId: string | null;
+  devDelivery: boolean;
+  roles: RoleDefinition[];
+}
 
 export interface AuthUser {
   id: number;
   name: string;
   email: string;
+  phone: string;
+  emailVerified: boolean;
+  twoFactorEnabled: boolean;
 }
 
 export interface Organization {
@@ -96,6 +119,62 @@ export interface AuthPayload {
   user: AuthUser;
   organizations: Organization[];
   activeOrgId: number;
+  permissions: Permissions;
+  roles: RoleDefinition[];
+  sessionExpiresAt: string | null;
+}
+
+export interface VerificationRequiredResponse {
+  requiresVerification: true;
+  email: string;
+  challengeId: number;
+  expiresAt: string;
+  message: string;
+  devCode?: string;
+  devToken?: string;
+}
+
+export interface TwoFactorRequiredResponse {
+  requiresTwoFactor: true;
+  challengeId: number;
+  destination: string;
+  rememberMe: boolean;
+  expiresAt: string;
+  message: string;
+  devCode?: string;
+}
+
+export type LoginResponse =
+  | AuthPayload
+  | VerificationRequiredResponse
+  | TwoFactorRequiredResponse;
+
+export interface PasswordResetRequestResponse {
+  ok: boolean;
+  email: string;
+  message: string;
+  devCode?: string;
+  devToken?: string;
+  challengeId?: number;
+  expiresAt?: string;
+}
+
+export interface OtpRequestResponse {
+  ok: boolean;
+  challengeId: number;
+  destination: string;
+  expiresAt: string;
+  message: string;
+  devCode?: string;
+}
+
+export interface RegisterInput {
+  name: string;
+  email: string;
+  phone?: string;
+  password: string;
+  confirmPassword: string;
+  orgName?: string;
 }
 
 export interface OrgMember {
@@ -111,16 +190,28 @@ export interface UsersResponse {
   users: OrgMember[];
 }
 
+export interface RolesResponse {
+  roles: RoleDefinition[];
+}
+
+export interface CreateRoleInput {
+  slug?: string;
+  label: string;
+  description?: string;
+  canManageUsers?: boolean;
+  canManageRoles?: boolean;
+}
+
 export interface CreateUserInput {
   name: string;
   email: string;
   password: string;
-  role: Exclude<OrgRole, "owner">;
+  role: string;
 }
 
 export interface UpdateUserInput {
   name?: string;
-  role?: Exclude<OrgRole, "owner">;
+  role?: string;
   password?: string;
 }
 

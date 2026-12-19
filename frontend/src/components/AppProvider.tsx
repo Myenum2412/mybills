@@ -67,10 +67,10 @@ export default function AppProvider({ children }: { children: ReactNode }) {
   const closeModal = useCallback(() => setModal({ open: false }), []);
 
   const handleSaved = useCallback(
-    (message: string) => {
+    (message: string, tone: ToastTone = "success") => {
       setModal({ open: false });
       refresh();
-      notify(message);
+      notify(message, tone);
     },
     [refresh, notify],
   );

@@ -135,10 +135,22 @@ export function roleLabel(role: string): string {
   switch (role) {
     case "owner":
       return "Owner";
+    case "general_admin":
+      return "General Admin";
     case "admin":
       return "Admin";
-    default:
+    case "manager":
+      return "Manager";
+    case "staff":
+      return "Staff";
+    case "member":
       return "Member";
+    default:
+      return role
+        .split(/[_-\s]+/)
+        .filter(Boolean)
+        .map((part) => part[0].toUpperCase() + part.slice(1))
+        .join(" ");
   }
 }
 

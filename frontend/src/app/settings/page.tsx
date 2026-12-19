@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ChevronRightIcon, UsersIcon } from "lucide-react";
 
 import { useAuth } from "@/components/AuthProvider";
+import { SecuritySettingsCard } from "@/components/auth/SecuritySettingsCard";
 import { WhatsAppConnectCard } from "@/components/WhatsAppConnectCard";
 import { roleLabel } from "@/lib/format";
 
@@ -55,6 +56,7 @@ export default function SettingsPage() {
         </Link>
       </section>
 
+      <SecuritySettingsCard />
       <WhatsAppConnectCard />
     </div>
   );

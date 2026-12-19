@@ -6,8 +6,10 @@ import { Eye, FilePlus2, Pencil, Search, Trash2 } from "lucide-react";
 
 import { useApp } from "@/components/AppProvider";
 import { useAuth } from "@/components/AuthProvider";
+import { downloadTableCsv, TableBulkBar } from "@/components/TableBulkBar";
 import Stats07 from "@/components/stats-07";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { formatMoney } from "@/lib/format";
 import {
@@ -23,6 +25,9 @@ function QuotationsListInner({ orgId }: { orgId: number }) {
     loadQuotations(orgId),
   );
   const [query, setQuery] = React.useState("");
+  const [selectedIds, setSelectedIds] = React.useState<Set<string>>(
+    () => new Set(),
+  );
 
   const totalValue = React.useMemo(
     () =>
@@ -58,11 +63,68 @@ function QuotationsListInner({ orgId }: { orgId: number }) {
     );
   }, [saved, query]);
 
+  const selectedRows = filteredSaved.filter((q) => selectedIds.has(q.id));
+  const allSelected =
+    filteredSaved.length > 0 && selectedRows.length === filteredSaved.length;
+  const someSelected = selectedRows.length > 0 && !allSelected;
+
+  function toggleAll(checked: boolean) {
+    setSelectedIds(
+      checked ? new Set(filteredSaved.map((q) => q.id)) : new Set(),
+    );
+  }
+
+  function toggleRow(id: string, checked: boolean) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  function handleBulkExport() {
+    downloadTableCsv(
+      "quotations-selected.csv",
+      ["Quotation No.", "Date", "Customer", "Project", "Grand Total"],
+      selectedRows.map((q) => [
+        q.quotationNumber,
+        q.quotationDate,
+        q.customerName,
+        q.projectName,
+        calculateQuotationTotals(q).grandTotal.toFixed(2),
+      ]),
+    );
+    notify(
+      `Exported ${selectedRows.length} quotation${selectedRows.length === 1 ? "" : "s"}`,
+    );
+  }
+
+  function handleBulkDelete() {
+    const idsToDelete = new Set(selectedRows.map((q) => q.id));
+    const nextList = saved.filter((q) => !idsToDelete.has(q.id));
+    try {
+      saveQuotations(orgId, nextList);
+      setSaved(nextList);
+      setSelectedIds(new Set());
+      notify(
+        `Deleted ${idsToDelete.size} quotation${idsToDelete.size === 1 ? "" : "s"}`,
+      );
+    } catch {
+      notify("Couldn't delete quotations in this browser", "error");
+    }
+  }
+
   function handleDeleteSaved(id: string) {
     const nextList = saved.filter((item) => item.id !== id);
     try {
       saveQuotations(orgId, nextList);
       setSaved(nextList);
+      setSelectedIds((prev) => {
+        const copy = new Set(prev);
+        copy.delete(id);
+        return copy;
+      });
       notify("Quotation deleted");
     } catch {
       notify("Couldn't delete quotation in this browser", "error");
@@ -174,11 +236,33 @@ function QuotationsListInner({ orgId }: { orgId: number }) {
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-border bg-muted/40 text-left text-xs uppercase tracking-[0.05em] text-muted-foreground">
-                  <th className="px-4 py-3 font-medium">Quotation No.</th>
+          <>
+            <TableBulkBar
+              count={selectedRows.length}
+              onClear={() => setSelectedIds(new Set())}
+              onExport={handleBulkExport}
+              onDelete={handleBulkDelete}
+            />
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-border bg-muted/40 text-left text-xs uppercase tracking-[0.05em] text-muted-foreground">
+                    <th className="w-10 py-3 pl-4">
+                      <Checkbox
+                        checked={
+                          allSelected
+                            ? true
+                            : someSelected
+                              ? "indeterminate"
+                              : false
+                        }
+                        onCheckedChange={(checked) =>
+                          toggleAll(checked === true)
+                        }
+                        aria-label="Select all quotations"
+                      />
+                    </th>
+                    <th className="px-4 py-3 font-medium">Quotation No.</th>
                   <th className="px-4 py-3 font-medium">Date</th>
                   <th className="px-4 py-3 font-medium">Customer</th>
                   <th className="px-4 py-3 font-medium">Project</th>
@@ -195,8 +279,18 @@ function QuotationsListInner({ orgId }: { orgId: number }) {
                   return (
                     <tr
                       key={item.id}
-                      className="border-b border-border last:border-b-0 hover:bg-muted/20"
+                      data-state={selectedIds.has(item.id) ? "selected" : undefined}
+                      className="border-b border-border last:border-b-0 hover:bg-muted/20 data-[state=selected]:bg-muted/35"
                     >
+                      <td className="w-10 py-3 pl-4">
+                        <Checkbox
+                          checked={selectedIds.has(item.id)}
+                          onCheckedChange={(checked) =>
+                            toggleRow(item.id, checked === true)
+                          }
+                          aria-label={`Select ${item.quotationNumber}`}
+                        />
+                      </td>
                       <td className="px-4 py-3 font-medium text-foreground">
                         {item.quotationNumber}
                       </td>
@@ -247,6 +341,7 @@ function QuotationsListInner({ orgId }: { orgId: number }) {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
     </div>

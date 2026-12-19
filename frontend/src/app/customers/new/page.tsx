@@ -123,15 +123,14 @@ function CustomerFormInner({
         </Button>
       </header>
 
-      <form onSubmit={handleSubmit} className="space-y-5" noValidate>
-        <section className="rounded-lg border border-border bg-card">
-          <div className="border-b border-border px-5 py-3.5">
-            <h2 className="text-sm font-semibold text-foreground">
-              Customer Information
-            </h2>
-          </div>
-          <div className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3">
-            <div className="grid gap-1.5">
+      <form
+        onSubmit={handleSubmit}
+        className="w-full space-y-5"
+        noValidate
+      >
+        <section className="rounded-lg border border-border bg-card p-5 sm:p-6">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-1.5 sm:col-span-2">
               <Label htmlFor="cu-name">
                 Customer Name <span className="text-destructive">*</span>
               </Label>
@@ -148,35 +147,11 @@ function CustomerFormInner({
             </div>
 
             <div className="grid gap-1.5">
-              <Label htmlFor="cu-contact">Contact Person</Label>
-              <Input
-                id="cu-contact"
-                value={form.contactPerson}
-                onChange={(e) => setField("contactPerson", e.target.value)}
-                className="h-9 bg-background"
-              />
-            </div>
-
-            <div className="grid gap-1.5">
-              <Label htmlFor="cu-status">Status</Label>
-              <select
-                id="cu-status"
-                value={form.status}
-                onChange={(e) =>
-                  setField("status", e.target.value as CustomerStatus)
-                }
-                className={inputClass}
-              >
-                <option value="Active">Active</option>
-                <option value="Inactive">Inactive</option>
-              </select>
-            </div>
-
-            <div className="grid gap-1.5">
-              <Label htmlFor="cu-phone">Phone Number</Label>
+              <Label htmlFor="cu-phone">Phone / WhatsApp</Label>
               <Input
                 id="cu-phone"
                 type="tel"
+                inputMode="tel"
                 value={form.phone}
                 onChange={(e) => setField("phone", e.target.value)}
                 className="h-9 bg-background"
@@ -184,7 +159,7 @@ function CustomerFormInner({
             </div>
 
             <div className="grid gap-1.5">
-              <Label htmlFor="cu-email">Email Address</Label>
+              <Label htmlFor="cu-email">Email</Label>
               <Input
                 id="cu-email"
                 type="email"
@@ -209,81 +184,36 @@ function CustomerFormInner({
             </div>
 
             <div className="grid gap-1.5">
-              <Label htmlFor="cu-credit">Credit Limit (₹)</Label>
-              <Input
-                id="cu-credit"
-                type="number"
-                min="0"
-                step="any"
-                value={form.creditLimit}
-                onChange={(e) => setField("creditLimit", e.target.value)}
-                aria-invalid={Boolean(errors.creditLimit)}
-                className="h-9 bg-background tabular-nums"
-              />
-              {errors.creditLimit && (
-                <p className="text-xs text-destructive">{errors.creditLimit}</p>
-              )}
+              <Label htmlFor="cu-status">Status</Label>
+              <select
+                id="cu-status"
+                value={form.status}
+                onChange={(e) =>
+                  setField("status", e.target.value as CustomerStatus)
+                }
+                className={inputClass}
+              >
+                <option value="Active">Active</option>
+                <option value="Inactive">Inactive</option>
+              </select>
             </div>
-          </div>
-        </section>
 
-        <section className="rounded-lg border border-border bg-card">
-          <div className="border-b border-border px-5 py-3.5">
-            <h2 className="text-sm font-semibold text-foreground">
-              Billing Address &amp; Notes
-            </h2>
-          </div>
-          <div className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="grid gap-1.5 sm:col-span-2 lg:col-span-4">
-              <Label htmlFor="cu-address">Street Address</Label>
-              <Input
+            <div className="grid gap-1.5 sm:col-span-2">
+              <Label htmlFor="cu-address">Address</Label>
+              <textarea
                 id="cu-address"
+                rows={2}
                 value={form.billingAddress}
                 onChange={(e) => setField("billingAddress", e.target.value)}
-                className="h-9 bg-background"
+                className={textareaClass}
               />
             </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="cu-city">City</Label>
-              <Input
-                id="cu-city"
-                value={form.city}
-                onChange={(e) => setField("city", e.target.value)}
-                className="h-9 bg-background"
-              />
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="cu-state">State</Label>
-              <Input
-                id="cu-state"
-                value={form.state}
-                onChange={(e) => setField("state", e.target.value)}
-                className="h-9 bg-background"
-              />
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="cu-postal">Postal Code</Label>
-              <Input
-                id="cu-postal"
-                value={form.postalCode}
-                onChange={(e) => setField("postalCode", e.target.value)}
-                className="h-9 bg-background"
-              />
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="cu-country">Country</Label>
-              <Input
-                id="cu-country"
-                value={form.country}
-                onChange={(e) => setField("country", e.target.value)}
-                className="h-9 bg-background"
-              />
-            </div>
-            <div className="grid gap-1.5 sm:col-span-2 lg:col-span-4">
+
+            <div className="grid gap-1.5 sm:col-span-2">
               <Label htmlFor="cu-notes">Notes</Label>
               <textarea
                 id="cu-notes"
-                rows={3}
+                rows={2}
                 value={form.notes}
                 onChange={(e) => setField("notes", e.target.value)}
                 className={textareaClass}

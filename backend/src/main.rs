@@ -45,15 +45,38 @@ async fn main() -> Result<(), db::BoxError> {
     let state = AppState {
         pool,
         started_at: Utc::now(),
+        config: config.clone(),
     };
 
     let api = Router::new()
         .route("/health", get(handlers::health))
+        .route("/auth/config", get(handlers::auth::config))
+        .route("/auth/register", post(handlers::auth::register))
         .route("/auth/login", post(handlers::auth::login))
+        .route("/auth/refresh", post(handlers::auth::refresh))
         .route("/auth/logout", post(handlers::auth::logout))
         .route("/auth/me", get(handlers::auth::me))
+        .route("/auth/forgot-password", post(handlers::auth::forgot_password))
+        .route("/auth/reset-password", post(handlers::auth::reset_password))
+        .route("/auth/verify-email", post(handlers::auth::verify_email))
+        .route(
+            "/auth/resend-verification",
+            post(handlers::auth::resend_verification),
+        )
+        .route("/auth/otp/request", post(handlers::auth::otp_request))
+        .route("/auth/otp/verify", post(handlers::auth::otp_verify))
+        .route("/auth/2fa/verify", post(handlers::auth::two_factor_verify))
+        .route("/auth/2fa/toggle", post(handlers::auth::two_factor_toggle))
+        .route(
+            "/auth/google/complete",
+            post(handlers::auth::google_complete),
+        )
         .route("/auth/switch-org", post(handlers::auth::switch_org))
         .route("/orgs", post(handlers::auth::create_org))
+        .route(
+            "/roles",
+            get(handlers::users::list_roles).post(handlers::users::create_role),
+        )
         .route(
             "/users",
             get(handlers::users::list_users).post(handlers::users::create_user),

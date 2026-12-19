@@ -2,24 +2,46 @@
 
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
 } from "react";
 
+import { useAuth } from "@/components/AuthProvider";
+import type { ToastTone } from "@/components/AppProvider";
 import { api, ApiError, getErrorMessage } from "@/lib/api";
+import { loadCustomers } from "@/lib/customers";
 import { todayParam } from "@/lib/format";
 import { CATEGORIES, type Bill } from "@/lib/types";
+import {
+  formatInvoiceWhatsAppMessage,
+  loadWhatsAppSettings,
+  normalizeWhatsAppPhone,
+} from "@/lib/whatsapp-config";
 
 import { IconX } from "./Icons";
 
 interface BillModalProps {
   bill: Bill | null;
   onClose: () => void;
-  onSaved: (message: string) => void;
+  onSaved: (message: string, tone?: ToastTone) => void;
 }
 
 export default function BillModal({ bill, onClose, onSaved }: BillModalProps) {
+  const { auth } = useAuth();
+  const orgId = auth?.activeOrgId ?? auth?.organizations[0]?.id ?? 0;
+  const activeOrgName = auth?.organizations.find((o) => o.id === orgId)?.name;
+
+  const initialWaSettings = useMemo(
+    () => (bill ? { autoSendOnCreate: false, defaultPhone: "" } : loadWhatsAppSettings(orgId)),
+    [bill, orgId],
+  );
+  const customers = useMemo(
+    () => (bill ? [] : loadCustomers(orgId).filter((c) => c.customerName.trim())),
+    [bill, orgId],
+  );
+
   const [title, setTitle] = useState(bill?.title ?? "");
   const [vendor, setVendor] = useState(bill?.vendor ?? "");
   const [amount, setAmount] = useState(bill ? String(bill.amount) : "");
@@ -27,6 +49,13 @@ export default function BillModal({ bill, onClose, onSaved }: BillModalProps) {
   const [dueDate, setDueDate] = useState(bill?.dueDate ?? todayParam());
   const [notes, setNotes] = useState(bill?.notes ?? "");
   const [paid, setPaid] = useState(bill ? bill.status === "paid" : false);
+  const [whatsappPhone, setWhatsappPhone] = useState(
+    initialWaSettings.defaultPhone,
+  );
+  const [phoneTouched, setPhoneTouched] = useState(false);
+  const [autoSendWhatsApp, setAutoSendWhatsApp] = useState(
+    initialWaSettings.autoSendOnCreate,
+  );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -57,6 +86,12 @@ export default function BillModal({ bill, onClose, onSaved }: BillModalProps) {
       nextErrors.amount = "Enter an amount greater than 0";
     }
     if (!dueDate) nextErrors.dueDate = "Pick a due date";
+    if (!bill && autoSendWhatsApp && whatsappPhone.trim()) {
+      if (!normalizeWhatsAppPhone(whatsappPhone)) {
+        nextErrors.whatsappPhone =
+          "Enter a valid WhatsApp number (10 digits or with country code)";
+      }
+    }
 
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
@@ -83,8 +118,40 @@ export default function BillModal({ bill, onClose, onSaved }: BillModalProps) {
         await api.updateBill(bill.id, payload);
         onSaved("Bill updated");
       } else {
-        await api.createBill(payload);
-        onSaved("Bill added");
+        const created = await api.createBill(payload);
+        if (autoSendWhatsApp && whatsappPhone.trim()) {
+          try {
+            const res = await fetch("/api/whatsapp/send", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              credentials: "same-origin",
+              body: JSON.stringify({
+                phone: whatsappPhone.trim(),
+                message: formatInvoiceWhatsAppMessage(created, activeOrgName),
+              }),
+            });
+            if (res.ok) {
+              onSaved("Invoice created and sent on WhatsApp");
+            } else {
+              const data = (await res.json().catch(() => ({}))) as {
+                error?: string;
+              };
+              onSaved(
+                `Invoice saved, but WhatsApp send failed: ${data.error || "unable to send"}`,
+                "error",
+              );
+            }
+          } catch {
+            onSaved(
+              "Invoice saved, but couldn't reach the WhatsApp service",
+              "error",
+            );
+          }
+        } else if (autoSendWhatsApp) {
+          onSaved("Invoice added — enter a WhatsApp number to send automatically");
+        } else {
+          onSaved("Bill added");
+        }
       }
     } catch (error) {
       if (error instanceof ApiError && error.field) {
@@ -165,12 +232,33 @@ export default function BillModal({ bill, onClose, onSaved }: BillModalProps) {
                 id="bill-vendor"
                 name="vendor"
                 type="text"
+                list={!bill && customers.length > 0 ? "bill-customer-options" : undefined}
                 placeholder="e.g. City Power"
                 value={vendor}
-                onChange={(event) => setVendor(event.target.value)}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setVendor(next);
+                  if (!bill && !phoneTouched) {
+                    const match = customers.find(
+                      (c) =>
+                        c.customerName.trim().toLowerCase() ===
+                        next.trim().toLowerCase(),
+                    );
+                    if (match?.phone.trim()) {
+                      setWhatsappPhone(match.phone.trim());
+                    }
+                  }
+                }}
                 maxLength={120}
                 aria-invalid={Boolean(errors.vendor)}
               />
+              {!bill && customers.length > 0 && (
+                <datalist id="bill-customer-options">
+                  {customers.map((c) => (
+                    <option key={c.id} value={c.customerName} />
+                  ))}
+                </datalist>
+              )}
               {errors.vendor && <p className="field-error">{errors.vendor}</p>}
             </div>
             <div className="field">
@@ -274,6 +362,68 @@ export default function BillModal({ bill, onClose, onSaved }: BillModalProps) {
               </small>
             </span>
           </label>
+
+          {!bill && (
+            <>
+              <div className="field field-full">
+                <label htmlFor="bill-whatsapp-phone">
+                  WhatsApp number{" "}
+                  <span className="label-optional">for auto-send</span>
+                </label>
+                <input
+                  id="bill-whatsapp-phone"
+                  name="whatsappPhone"
+                  type="tel"
+                  inputMode="tel"
+                  list={customers.some((c) => c.phone.trim()) ? "bill-whatsapp-options" : undefined}
+                  placeholder="+91 98765 43210"
+                  value={whatsappPhone}
+                  onChange={(event) => {
+                    setPhoneTouched(true);
+                    setWhatsappPhone(event.target.value);
+                  }}
+                  maxLength={24}
+                  aria-invalid={Boolean(errors.whatsappPhone)}
+                  aria-describedby={
+                    errors.whatsappPhone ? "bill-whatsapp-error" : undefined
+                  }
+                />
+                {customers.some((c) => c.phone.trim()) && (
+                  <datalist id="bill-whatsapp-options">
+                    {customers
+                      .filter((c) => c.phone.trim())
+                      .map((c) => (
+                        <option key={c.id} value={c.phone.trim()}>
+                          {c.customerName}
+                        </option>
+                      ))}
+                  </datalist>
+                )}
+                {errors.whatsappPhone && (
+                  <p className="field-error" id="bill-whatsapp-error">
+                    {errors.whatsappPhone}
+                  </p>
+                )}
+              </div>
+
+              <label className="paid-toggle">
+                <input
+                  type="checkbox"
+                  checked={autoSendWhatsApp}
+                  onChange={(event) => setAutoSendWhatsApp(event.target.checked)}
+                />
+                <span className="switch" aria-hidden="true" />
+                <span className="paid-toggle-text">
+                  <strong>Send on WhatsApp automatically</strong>
+                  <small>
+                    {autoSendWhatsApp
+                      ? "Sends invoice details to the number above right after saving."
+                      : "Save invoice only without sending a WhatsApp message."}
+                  </small>
+                </span>
+              </label>
+            </>
+          )}
 
           <div className="modal-actions">
             <button

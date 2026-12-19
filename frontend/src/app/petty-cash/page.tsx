@@ -6,9 +6,11 @@ import { Pencil, Plus, Search, Trash2, WalletIcon } from "lucide-react";
 
 import { useApp } from "@/components/AppProvider";
 import { useAuth } from "@/components/AuthProvider";
+import { downloadTableCsv, TableBulkBar } from "@/components/TableBulkBar";
 import Stats07 from "@/components/stats-07";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { formatMoney } from "@/lib/format";
 import {
@@ -24,6 +26,9 @@ function PettyCashListInner({ orgId }: { orgId: number }) {
     loadPettyCashEntries(orgId),
   );
   const [query, setQuery] = React.useState("");
+  const [selectedIds, setSelectedIds] = React.useState<Set<string>>(
+    () => new Set(),
+  );
 
   const cashInRows = entries.filter((e) => e.type === "Cash In");
   const cashOutRows = entries.filter((e) => e.type === "Cash Out");
@@ -47,11 +52,68 @@ function PettyCashListInner({ orgId }: { orgId: number }) {
     );
   }, [entries, query]);
 
+  const selectedRows = filtered.filter((e) => selectedIds.has(e.id));
+  const allSelected =
+    filtered.length > 0 && selectedRows.length === filtered.length;
+  const someSelected = selectedRows.length > 0 && !allSelected;
+
+  function toggleAll(checked: boolean) {
+    setSelectedIds(checked ? new Set(filtered.map((e) => e.id)) : new Set());
+  }
+
+  function toggleRow(id: string, checked: boolean) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  function handleBulkExport() {
+    downloadTableCsv(
+      "petty-cash-selected.csv",
+      ["Voucher No.", "Date", "Type", "Description", "Party", "Mode", "Amount"],
+      selectedRows.map((e) => [
+        e.voucherNumber,
+        e.date,
+        e.type,
+        e.description,
+        e.party,
+        e.paymentMode,
+        e.amount,
+      ]),
+    );
+    notify(
+      `Exported ${selectedRows.length} entr${selectedRows.length === 1 ? "y" : "ies"}`,
+    );
+  }
+
+  function handleBulkDelete() {
+    const idsToDelete = new Set(selectedRows.map((e) => e.id));
+    const next = entries.filter((e) => !idsToDelete.has(e.id));
+    try {
+      savePettyCashEntries(orgId, next);
+      setEntries(next);
+      setSelectedIds(new Set());
+      notify(
+        `Deleted ${idsToDelete.size} entr${idsToDelete.size === 1 ? "y" : "ies"}`,
+      );
+    } catch {
+      notify("Couldn't delete entries in this browser", "error");
+    }
+  }
+
   function handleDelete(id: string) {
     const next = entries.filter((e) => e.id !== id);
     try {
       savePettyCashEntries(orgId, next);
       setEntries(next);
+      setSelectedIds((prev) => {
+        const copy = new Set(prev);
+        copy.delete(id);
+        return copy;
+      });
       notify("Petty cash entry deleted");
     } catch {
       notify("Couldn't delete entry in this browser", "error");
@@ -162,11 +224,33 @@ function PettyCashListInner({ orgId }: { orgId: number }) {
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-border bg-muted/40 text-left text-xs uppercase tracking-[0.05em] text-muted-foreground">
-                  <th className="px-4 py-3 font-medium">Voucher No.</th>
+          <>
+            <TableBulkBar
+              count={selectedRows.length}
+              onClear={() => setSelectedIds(new Set())}
+              onExport={handleBulkExport}
+              onDelete={handleBulkDelete}
+            />
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-border bg-muted/40 text-left text-xs uppercase tracking-[0.05em] text-muted-foreground">
+                    <th className="w-10 py-3 pl-4">
+                      <Checkbox
+                        checked={
+                          allSelected
+                            ? true
+                            : someSelected
+                              ? "indeterminate"
+                              : false
+                        }
+                        onCheckedChange={(checked) =>
+                          toggleAll(checked === true)
+                        }
+                        aria-label="Select all petty cash entries"
+                      />
+                    </th>
+                    <th className="px-4 py-3 font-medium">Voucher No.</th>
                   <th className="px-4 py-3 font-medium">Date</th>
                   <th className="px-4 py-3 font-medium">Description</th>
                   <th className="px-4 py-3 font-medium">Type</th>
@@ -179,8 +263,18 @@ function PettyCashListInner({ orgId }: { orgId: number }) {
                 {filtered.map((entry) => (
                   <tr
                     key={entry.id}
-                    className="border-b border-border last:border-b-0 hover:bg-muted/20"
+                    data-state={selectedIds.has(entry.id) ? "selected" : undefined}
+                    className="border-b border-border last:border-b-0 hover:bg-muted/20 data-[state=selected]:bg-muted/35"
                   >
+                    <td className="w-10 py-3 pl-4">
+                      <Checkbox
+                        checked={selectedIds.has(entry.id)}
+                        onCheckedChange={(checked) =>
+                          toggleRow(entry.id, checked === true)
+                        }
+                        aria-label={`Select ${entry.voucherNumber}`}
+                      />
+                    </td>
                     <td className="px-4 py-3 font-medium text-foreground">
                       {entry.voucherNumber}
                     </td>
@@ -241,6 +335,7 @@ function PettyCashListInner({ orgId }: { orgId: number }) {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
     </div>

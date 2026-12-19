@@ -102,7 +102,7 @@ function QuotationEditorInner({
       <Tabs
         value={activeTab}
         onValueChange={(next) => setActiveTab(next as "form" | "preview")}
-        className="flex flex-1 flex-col gap-4"
+        className="flex min-w-0 flex-1 flex-col gap-4"
       >
         <TabsList className="no-print w-full justify-start sm:w-fit">
           <TabsTrigger value="form" className="px-4">
@@ -113,7 +113,7 @@ function QuotationEditorInner({
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="form" className="w-full flex-1">
+        <TabsContent value="form" className="w-full min-w-0 flex-1">
           <QuotationForm
             value={draft}
             isEditingExisting={isEditingExisting}
@@ -124,7 +124,7 @@ function QuotationEditorInner({
           />
         </TabsContent>
 
-        <TabsContent value="preview" className="w-full flex-1">
+        <TabsContent value="preview" className="w-full min-w-0 flex-1">
           <QuotationPreview
             data={draft}
             onBackToEdit={() => setActiveTab("form")}

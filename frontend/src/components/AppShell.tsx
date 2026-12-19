@@ -54,18 +54,28 @@ function sectionName(pathname: string): string {
   return "Workspace";
 }
 
+const AUTH_ROUTES = [
+  "/login",
+  "/register",
+  "/forgot-password",
+  "/reset-password",
+  "/verify-email",
+  "/verify-otp",
+  "/two-factor",
+];
+
 export default function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { status } = useAuth();
 
-  const isLogin = pathname.startsWith("/login");
+  const isAuthPage = AUTH_ROUTES.some((route) => pathname.startsWith(route));
 
   useEffect(() => {
     if (status === "loading") return;
 
-    if (isLogin) {
-      if (status === "authenticated") {
+    if (isAuthPage) {
+      if (status === "authenticated" && !pathname.startsWith("/verify-email")) {
         router.replace("/dashboard");
       }
       return;
@@ -79,15 +89,15 @@ export default function AppShell({ children }: { children: ReactNode }) {
     if (pathname === "/") {
       router.replace("/dashboard");
     }
-  }, [status, isLogin, pathname, router]);
+  }, [status, isAuthPage, pathname, router]);
 
   if (status === "loading") {
     return <AuthSplash message="Checking your session…" />;
   }
 
-  // The login page is a standalone split-screen layout (shadcn login-02).
-  if (isLogin) {
-    return status === "authenticated" ? (
+  // All authentication pages share the standalone split-screen layout.
+  if (isAuthPage) {
+    return status === "authenticated" && !pathname.startsWith("/verify-email") ? (
       <AuthSplash message="Taking you to your dashboard…" />
     ) : (
       <>{children}</>
@@ -108,7 +118,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
   return (
     <SidebarProvider>
       <AppSidebar />
-      <SidebarInset className="min-h-svh w-full flex-1 bg-transparent">
+      <SidebarInset className="min-h-svh w-full min-w-0 flex-1 overflow-x-clip bg-transparent">
         <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b border-border/70 bg-background/80 px-4 backdrop-blur transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12">
           <SidebarTrigger className="-ml-1" />
           <Separator

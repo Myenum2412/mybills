@@ -188,14 +188,14 @@ function ProfileInner({
 }: {
   orgId: number;
   orgName: string;
-  orgRole: "owner" | "admin" | "member";
+  orgRole: string;
   memberCount: number;
   userName: string;
   userEmail: string;
   organizations: {
     id: number;
     name: string;
-    role: "owner" | "admin" | "member";
+    role: string;
     memberCount: number;
   }[];
 }) {

@@ -13,8 +13,16 @@ import {
 } from "lucide-react";
 
 import { useApp } from "@/components/AppProvider";
+import { useAuth } from "@/components/AuthProvider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  loadWhatsAppSettings,
+  normalizeWhatsAppPhone,
+  saveWhatsAppSettings,
+} from "@/lib/whatsapp-config";
 
 type WhatsAppState =
   | "disconnected"
@@ -45,8 +53,111 @@ const STATE_BADGE: Record<
   error: { label: "Error", variant: "destructive" },
 };
 
+function WhatsAppAutoSendPanel({ orgId }: { orgId: number }) {
+  const { notify } = useApp();
+  const [settings, setSettings] = React.useState(() =>
+    loadWhatsAppSettings(orgId),
+  );
+  const [phoneError, setPhoneError] = React.useState<string | null>(null);
+
+  function updateAutoSend(checked: boolean) {
+    const next = { ...settings, autoSendOnCreate: checked };
+    setSettings(next);
+    saveWhatsAppSettings(orgId, next);
+    notify(
+      checked
+        ? "Auto-send on invoice creation enabled"
+        : "Auto-send on invoice creation disabled",
+    );
+  }
+
+  function saveDefaultPhone() {
+    const trimmed = settings.defaultPhone.trim();
+    if (trimmed && !normalizeWhatsAppPhone(trimmed)) {
+      setPhoneError(
+        "Enter a valid WhatsApp number (10 digits or with country code).",
+      );
+      return;
+    }
+    setPhoneError(null);
+    const next = { ...settings, defaultPhone: trimmed };
+    setSettings(next);
+    saveWhatsAppSettings(orgId, next);
+    notify(
+      trimmed
+        ? "Default WhatsApp number saved"
+        : "Default WhatsApp number cleared",
+    );
+  }
+
+  return (
+    <div className="mt-5 border-t border-border pt-5">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="max-w-xl">
+          <h3 className="text-sm font-semibold text-foreground">
+            Automatic invoice sending
+          </h3>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            When enabled, newly created invoices are sent automatically through
+            your linked WhatsApp session. Set a default recipient below, or
+            enter a customer&apos;s number per invoice.
+          </p>
+        </div>
+        <label className="inline-flex cursor-pointer items-center gap-2.5 text-sm font-medium text-foreground">
+          <input
+            type="checkbox"
+            className="size-4 accent-primary"
+            checked={settings.autoSendOnCreate}
+            onChange={(e) => updateAutoSend(e.target.checked)}
+          />
+          Auto-send new invoices
+        </label>
+      </div>
+
+      <div className="mt-4 flex flex-col gap-2 sm:max-w-md sm:flex-row sm:items-end">
+        <div className="flex-1 space-y-1.5">
+          <Label htmlFor="wa-default-phone" className="text-xs">
+            Default recipient WhatsApp number
+          </Label>
+          <Input
+            id="wa-default-phone"
+            type="tel"
+            inputMode="tel"
+            placeholder="+91 98765 43210"
+            value={settings.defaultPhone}
+            onChange={(e) => {
+              setPhoneError(null);
+              setSettings((prev) => ({
+                ...prev,
+                defaultPhone: e.target.value,
+              }));
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                saveDefaultPhone();
+              }
+            }}
+            aria-invalid={Boolean(phoneError)}
+          />
+        </div>
+        <Button type="button" variant="outline" size="sm" onClick={saveDefaultPhone}>
+          Save number
+        </Button>
+      </div>
+      {phoneError && (
+        <p className="mt-1.5 text-xs text-destructive" role="alert">
+          {phoneError}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function WhatsAppConnectCard() {
   const { notify } = useApp();
+  const { auth } = useAuth();
+  const orgId = auth?.activeOrgId ?? auth?.organizations[0]?.id ?? 0;
   const [status, setStatus] = React.useState<WhatsAppStatus>({
     state: "disconnected",
     qrDataUrl: null,
@@ -236,7 +347,7 @@ export function WhatsAppConnectCard() {
       )}
 
       <div className="mt-5 grid gap-5 border-t border-border pt-5 lg:grid-cols-[auto_1fr] lg:items-center">
-        <div className="flex size-[220px] shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-white p-2 shadow-2xs">
+        <div className="mx-auto flex size-[220px] shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-white p-2 shadow-2xs lg:mx-0">
           {hasQr && status.qrDataUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
@@ -301,6 +412,8 @@ export function WhatsAppConnectCard() {
           </p>
         </div>
       </div>
+
+      {orgId > 0 && <WhatsAppAutoSendPanel key={orgId} orgId={orgId} />}
     </section>
   );
 }

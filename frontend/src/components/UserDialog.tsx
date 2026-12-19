@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 
+import { useAuth } from "@/components/AuthProvider";
 import { IconX } from "@/components/Icons";
 import {
   Dialog,
@@ -10,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { api, ApiError, getErrorMessage } from "@/lib/api";
+import { roleLabel } from "@/lib/format";
 import type { OrgMember, UpdateUserInput } from "@/lib/types";
 
 interface UserDialogProps {
@@ -20,14 +22,23 @@ interface UserDialogProps {
   onSaved: (message: string) => void;
 }
 
-type AssignableRole = "admin" | "member";
-
 export function UserDialog({
   user,
   orgName,
   onOpenChange,
   onSaved,
 }: UserDialogProps) {
+  const { auth } = useAuth();
+  const assignableRoles = (auth?.roles ?? []).filter((r) => r.slug !== "owner");
+  const fallbackRoles = [
+    { slug: "general_admin", label: "General Admin", description: "Broad administrative access.", canManageUsers: true, canManageRoles: true },
+    { slug: "admin", label: "Admin", description: "Manage users and workspace.", canManageUsers: true, canManageRoles: false },
+    { slug: "manager", label: "Manager", description: "Oversee operations and reports.", canManageUsers: false, canManageRoles: false },
+    { slug: "staff", label: "Staff", description: "Day-to-day entry access.", canManageUsers: false, canManageRoles: false },
+    { slug: "member", label: "Member", description: "Standard workspace access.", canManageUsers: false, canManageRoles: false },
+  ];
+  const roleOptions = assignableRoles.length > 0 ? assignableRoles : fallbackRoles;
+
   const editing = user !== null;
   const isOwner = user?.role === "owner";
   const roleLocked = editing && (isOwner || Boolean(user?.isSelf));
@@ -35,9 +46,10 @@ export function UserDialog({
   const [name, setName] = useState(user?.name ?? "");
   const [email, setEmail] = useState(user?.email ?? "");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<AssignableRole>(
+  const [role, setRole] = useState<string>(
     user && user.role !== "owner" ? user.role : "member",
   );
+  const selectedRoleMeta = roleOptions.find((r) => r.slug === role);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -258,15 +270,16 @@ export function UserDialog({
                     id="user-role"
                     name="role"
                     value={role}
-                    onChange={(event) =>
-                      setRole(event.target.value as AssignableRole)
-                    }
+                    onChange={(event) => setRole(event.target.value)}
                     disabled={saving || Boolean(editing && user?.isSelf)}
                     aria-invalid={Boolean(errors.role)}
                     aria-describedby="user-role-hint"
                   >
-                    <option value="member">Member</option>
-                    <option value="admin">Admin</option>
+                    {roleOptions.map((option) => (
+                      <option key={option.slug} value={option.slug}>
+                        {option.label || roleLabel(option.slug)}
+                      </option>
+                    ))}
                   </select>
                   {errors.role ? (
                     <p className="field-error">{errors.role}</p>
@@ -274,9 +287,8 @@ export function UserDialog({
                   <p className="field-hint" id="user-role-hint">
                     {editing && user?.isSelf
                       ? "You can't change your own role."
-                      : role === "admin"
-                        ? "Admins can add bills and manage users."
-                        : "Members can view, add, and pay bills."}
+                      : selectedRoleMeta?.description ||
+                        "Configured organization role."}
                   </p>
                 </>
               )}

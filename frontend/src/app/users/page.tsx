@@ -5,8 +5,10 @@ import { useEffect, useState } from "react";
 import { useApp } from "@/components/AppProvider";
 import { useAuth } from "@/components/AuthProvider";
 import { IconAlert, IconPencil, IconPlus, IconTrash, IconX } from "@/components/Icons";
+import { downloadTableCsv, TableBulkBar } from "@/components/TableBulkBar";
 import Stats07 from "@/components/stats-07";
 import { UserDialog } from "@/components/UserDialog";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -39,7 +41,7 @@ function formatJoined(value: string): string {
 }
 
 export default function UsersPage() {
-  const { auth, refreshAuth } = useAuth();
+  const { auth, refreshAuth, canManageUsers } = useAuth();
   const { version, refresh, notify } = useApp();
 
   const activeOrg =
@@ -47,8 +49,7 @@ export default function UsersPage() {
     auth?.organizations[0] ??
     null;
   const activeOrgId = activeOrg?.id ?? 0;
-  const canManage =
-    activeOrg?.role === "owner" || activeOrg?.role === "admin";
+  const canManage = canManageUsers;
 
   const [reloadKey, setReloadKey] = useState(0);
   const key = `${activeOrgId}:${version}:${reloadKey}`;
@@ -58,6 +59,7 @@ export default function UsersPage() {
   const [removing, setRemoving] = useState<OrgMember | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
 
   useEffect(() => {
     if (!activeOrgId) return;
@@ -83,6 +85,42 @@ export default function UsersPage() {
   const loading = state.key !== key;
   const users = state.users;
   const error = state.error;
+  const selectedUsers = (users ?? []).filter((u) => selectedIds.has(u.id));
+  const allSelected =
+    Boolean(users && users.length > 0) &&
+    selectedUsers.length === (users?.length ?? 0);
+  const someSelected = selectedUsers.length > 0 && !allSelected;
+
+  function toggleAll(checked: boolean) {
+    setSelectedIds(
+      checked && users ? new Set(users.map((u) => u.id)) : new Set(),
+    );
+  }
+
+  function toggleRow(id: number, checked: boolean) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  function handleBulkExport() {
+    downloadTableCsv(
+      "users-selected.csv",
+      ["Name", "Email", "Role", "Joined"],
+      selectedUsers.map((u) => [
+        u.name,
+        u.email,
+        roleLabel(u.role),
+        formatJoined(u.joinedAt),
+      ]),
+    );
+    notify(
+      `Exported ${selectedUsers.length} user${selectedUsers.length === 1 ? "" : "s"}`,
+    );
+  }
 
   function handleSaved(message: string) {
     setDialog(null);
@@ -233,10 +271,31 @@ export default function UsersPage() {
               <p>Add the first person to {activeOrg.name}.</p>
             </div>
           ) : (
-            <table className="users-table">
-              <thead>
-                <tr>
-                  <th>User</th>
+            <>
+              <TableBulkBar
+                count={selectedUsers.length}
+                onClear={() => setSelectedIds(new Set())}
+                onExport={handleBulkExport}
+              />
+              <table className="users-table">
+                <thead>
+                  <tr>
+                    <th className="w-10 pl-4">
+                      <Checkbox
+                        checked={
+                          allSelected
+                            ? true
+                            : someSelected
+                              ? "indeterminate"
+                              : false
+                        }
+                        onCheckedChange={(checked) =>
+                          toggleAll(checked === true)
+                        }
+                        aria-label="Select all users"
+                      />
+                    </th>
+                    <th>User</th>
                   <th>Email</th>
                   <th>Role</th>
                   <th>Joined</th>
@@ -253,7 +312,20 @@ export default function UsersPage() {
                   const canRemove =
                     canManage && member.role !== "owner" && !member.isSelf;
                   return (
-                    <tr key={member.id}>
+                    <tr
+                      key={member.id}
+                      data-state={selectedIds.has(member.id) ? "selected" : undefined}
+                      className="data-[state=selected]:bg-muted/35"
+                    >
+                      <td className="w-10 pl-4">
+                        <Checkbox
+                          checked={selectedIds.has(member.id)}
+                          onCheckedChange={(checked) =>
+                            toggleRow(member.id, checked === true)
+                          }
+                          aria-label={`Select ${member.name}`}
+                        />
+                      </td>
                       <td data-label="User">
                         <div className="user-identity">
                           <span className="user-avatar" aria-hidden="true">
@@ -318,6 +390,7 @@ export default function UsersPage() {
                 })}
               </tbody>
             </table>
+            </>
           )}
         </div>
       )}

@@ -169,7 +169,7 @@ export function QuotationForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+    <form onSubmit={handleSubmit} className="w-full min-w-0 space-y-5" noValidate>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-5 py-3">
         <div className="text-sm text-muted-foreground">
           {isEditingExisting ? "Editing saved quotation" : "New blank quotation"}
@@ -205,7 +205,7 @@ export function QuotationForm({
       </div>
 
       {/* 1. Quotation Information */}
-      <section className="rounded-lg border border-border bg-card">
+      <section className="min-w-0 overflow-hidden rounded-lg border border-border bg-card">
         <SectionHeader
           number="1"
           title="Quotation Information"
@@ -334,7 +334,7 @@ export function QuotationForm({
       </section>
 
       {/* 2. Equipment Details */}
-      <section className="rounded-lg border border-border bg-card">
+      <section className="min-w-0 overflow-hidden rounded-lg border border-border bg-card">
         <SectionHeader
           number="2"
           title="Equipment Details"
@@ -547,7 +547,7 @@ export function QuotationForm({
       </section>
 
       {/* 3. Low-Side Works */}
-      <section className="rounded-lg border border-border bg-card">
+      <section className="min-w-0 overflow-hidden rounded-lg border border-border bg-card">
         <SectionHeader
           number="3"
           title="Low-Side Works"
@@ -788,7 +788,7 @@ export function QuotationForm({
 
       {/* 4. Financial Summary & 5. Payment Terms */}
       <div className="grid gap-5 xl:grid-cols-2">
-        <section className="rounded-lg border border-border bg-card">
+        <section className="min-w-0 overflow-hidden rounded-lg border border-border bg-card">
           <SectionHeader
             number="4"
             title="Financial Summary"
@@ -862,7 +862,7 @@ export function QuotationForm({
           </div>
         </section>
 
-        <section className="rounded-lg border border-border bg-card">
+        <section className="min-w-0 overflow-hidden rounded-lg border border-border bg-card">
           <SectionHeader
             number="5"
             title="Payment Terms"
@@ -998,7 +998,7 @@ export function QuotationForm({
 
       {/* 6. Warranty Details & 7. Bank Details */}
       <div className="grid gap-5 xl:grid-cols-2">
-        <section className="rounded-lg border border-border bg-card">
+        <section className="min-w-0 overflow-hidden rounded-lg border border-border bg-card">
           <SectionHeader number="6" title="Warranty Details" />
           <div className="grid gap-4 p-5 sm:grid-cols-2">
             <div className="grid gap-1.5 sm:col-span-2">
@@ -1049,7 +1049,7 @@ export function QuotationForm({
           </div>
         </section>
 
-        <section className="rounded-lg border border-border bg-card">
+        <section className="min-w-0 overflow-hidden rounded-lg border border-border bg-card">
           <SectionHeader number="7" title="Bank Details" />
           <div className="grid gap-4 p-5 sm:grid-cols-2">
             <div className="grid gap-1.5 sm:col-span-2">
@@ -1102,7 +1102,7 @@ export function QuotationForm({
       </div>
 
       {/* 8. Customer Scope & Responsibilities */}
-      <section className="rounded-lg border border-border bg-card">
+      <section className="min-w-0 overflow-hidden rounded-lg border border-border bg-card">
         <SectionHeader
           number="8"
           title="Customer Scope & Responsibilities"
@@ -1140,7 +1140,7 @@ export function QuotationForm({
       </section>
 
       {/* 9. Technical Disclaimer & Notes */}
-      <section className="rounded-lg border border-border bg-card">
+      <section className="min-w-0 overflow-hidden rounded-lg border border-border bg-card">
         <SectionHeader number="9" title="Technical Disclaimer & Notes" />
         <div className="grid gap-4 p-5 lg:grid-cols-3">
           <div className="grid gap-1.5">

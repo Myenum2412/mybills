@@ -69,16 +69,60 @@ pub async fn migrate(pool: &Pool) -> Result<(), BoxError> {
 
             ALTER TABLE bills ADD COLUMN IF NOT EXISTS org_id BIGINT;
 
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT false;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_enabled BOOLEAN NOT NULL DEFAULT false;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub TEXT;
+
+            ALTER TABLE sessions ADD COLUMN IF NOT EXISTS refresh_token TEXT;
+            ALTER TABLE sessions ADD COLUMN IF NOT EXISTS remember_me BOOLEAN NOT NULL DEFAULT true;
+            ALTER TABLE sessions ADD COLUMN IF NOT EXISTS user_agent TEXT NOT NULL DEFAULT '';
+            ALTER TABLE sessions ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
+            CREATE TABLE IF NOT EXISTS auth_tokens (
+                id BIGSERIAL PRIMARY KEY,
+                user_id BIGINT NOT NULL,
+                purpose TEXT NOT NULL,
+                token_hash TEXT NOT NULL,
+                target TEXT NOT NULL DEFAULT '',
+                expires_at TIMESTAMPTZ NOT NULL,
+                attempts INT NOT NULL DEFAULT 0,
+                consumed_at TIMESTAMPTZ,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            );
+
+            CREATE TABLE IF NOT EXISTS roles (
+                slug TEXT PRIMARY KEY,
+                label TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                can_manage_users BOOLEAN NOT NULL DEFAULT false,
+                can_manage_roles BOOLEAN NOT NULL DEFAULT false,
+                sort_order INT NOT NULL DEFAULT 100,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            );
+
             CREATE INDEX IF NOT EXISTS bills_org_id_idx ON bills (org_id);
             CREATE INDEX IF NOT EXISTS bills_due_date_idx ON bills (due_date);
             CREATE INDEX IF NOT EXISTS bills_paid_at_idx ON bills (paid_at);
             CREATE INDEX IF NOT EXISTS memberships_org_id_idx ON memberships (org_id);
             CREATE INDEX IF NOT EXISTS sessions_user_id_idx ON sessions (user_id);
+            CREATE INDEX IF NOT EXISTS sessions_refresh_token_idx ON sessions (refresh_token);
+            CREATE INDEX IF NOT EXISTS auth_tokens_user_purpose_idx ON auth_tokens (user_id, purpose);
+            CREATE INDEX IF NOT EXISTS users_google_sub_idx ON users (google_sub);
             "#,
         )
         .await?;
 
+    seed_default_roles(&client).await?;
+
     let org_id = ensure_default_org(&client).await?;
+    // Ensure the seeded demo user can sign in cleanly without email gate friction.
+    client
+        .execute(
+            "UPDATE users SET email_verified = true WHERE lower(email) = lower($1)",
+            &[&crate::auth::DEMO_EMAIL],
+        )
+        .await?;
     // Bills created before organizations existed belong to the default org.
     client
         .execute(
@@ -86,6 +130,71 @@ pub async fn migrate(pool: &Pool) -> Result<(), BoxError> {
             &[&org_id],
         )
         .await?;
+    Ok(())
+}
+
+async fn seed_default_roles(client: &deadpool_postgres::Client) -> Result<(), BoxError> {
+    let defaults: &[(&str, &str, &str, bool, bool, i32)] = &[
+        (
+            "owner",
+            "Owner",
+            "Full organization ownership and security control.",
+            true,
+            true,
+            0,
+        ),
+        (
+            "general_admin",
+            "General Admin",
+            "Broad administrative access across users, roles, and workspaces.",
+            true,
+            true,
+            10,
+        ),
+        (
+            "admin",
+            "Admin",
+            "Manage team members, invoices, quotations, and settings.",
+            true,
+            false,
+            20,
+        ),
+        (
+            "manager",
+            "Manager",
+            "Oversee operations, customers, quotations, and reports.",
+            false,
+            false,
+            30,
+        ),
+        (
+            "staff",
+            "Staff",
+            "Day-to-day billing, stock, and petty cash entry access.",
+            false,
+            false,
+            40,
+        ),
+        (
+            "member",
+            "Member",
+            "Standard workspace access to view and update bills.",
+            false,
+            false,
+            50,
+        ),
+    ];
+
+    for (slug, label, description, manage_users, manage_roles, sort_order) in defaults {
+        client
+            .execute(
+                "INSERT INTO roles (slug, label, description, can_manage_users, can_manage_roles, sort_order) \
+                 VALUES ($1, $2, $3, $4, $5, $6) \
+                 ON CONFLICT (slug) DO NOTHING",
+                &[slug, label, description, manage_users, manage_roles, sort_order],
+            )
+            .await?;
+    }
     Ok(())
 }
 

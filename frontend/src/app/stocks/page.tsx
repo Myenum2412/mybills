@@ -6,9 +6,11 @@ import { PackageIcon, Pencil, Plus, Search, Trash2 } from "lucide-react";
 
 import { useApp } from "@/components/AppProvider";
 import { useAuth } from "@/components/AuthProvider";
+import { downloadTableCsv, TableBulkBar } from "@/components/TableBulkBar";
 import Stats07 from "@/components/stats-07";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { formatMoney } from "@/lib/format";
 import {
@@ -32,6 +34,9 @@ function StocksListInner({ orgId }: { orgId: number }) {
     loadStockItems(orgId),
   );
   const [query, setQuery] = React.useState("");
+  const [selectedIds, setSelectedIds] = React.useState<Set<string>>(
+    () => new Set(),
+  );
 
   const inStockCount = items.filter((i) => getStockStatus(i) === "In stock").length;
   const lowStockCount = items.filter((i) => getStockStatus(i) === "Low stock").length;
@@ -51,11 +56,69 @@ function StocksListInner({ orgId }: { orgId: number }) {
     );
   }, [items, query]);
 
+  const selectedRows = filtered.filter((i) => selectedIds.has(i.id));
+  const allSelected =
+    filtered.length > 0 && selectedRows.length === filtered.length;
+  const someSelected = selectedRows.length > 0 && !allSelected;
+
+  function toggleAll(checked: boolean) {
+    setSelectedIds(checked ? new Set(filtered.map((i) => i.id)) : new Set());
+  }
+
+  function toggleRow(id: string, checked: boolean) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  function handleBulkExport() {
+    downloadTableCsv(
+      "stocks-selected.csv",
+      ["Item", "SKU", "Category", "Qty", "Unit", "Purchase Rate", "Value", "Status"],
+      selectedRows.map((i) => [
+        i.itemName,
+        i.sku,
+        i.category,
+        i.quantity,
+        i.unit,
+        i.purchaseRate,
+        getStockValue(i).toFixed(2),
+        getStockStatus(i),
+      ]),
+    );
+    notify(
+      `Exported ${selectedRows.length} item${selectedRows.length === 1 ? "" : "s"}`,
+    );
+  }
+
+  function handleBulkDelete() {
+    const idsToDelete = new Set(selectedRows.map((i) => i.id));
+    const next = items.filter((i) => !idsToDelete.has(i.id));
+    try {
+      saveStockItems(orgId, next);
+      setItems(next);
+      setSelectedIds(new Set());
+      notify(
+        `Deleted ${idsToDelete.size} item${idsToDelete.size === 1 ? "" : "s"}`,
+      );
+    } catch {
+      notify("Couldn't delete stock items in this browser", "error");
+    }
+  }
+
   function handleDelete(id: string) {
     const next = items.filter((i) => i.id !== id);
     try {
       saveStockItems(orgId, next);
       setItems(next);
+      setSelectedIds((prev) => {
+        const copy = new Set(prev);
+        copy.delete(id);
+        return copy;
+      });
       notify("Stock item deleted");
     } catch {
       notify("Couldn't delete stock item in this browser", "error");
@@ -163,11 +226,33 @@ function StocksListInner({ orgId }: { orgId: number }) {
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-border bg-muted/40 text-left text-xs uppercase tracking-[0.05em] text-muted-foreground">
-                  <th className="px-4 py-3 font-medium">Item</th>
+          <>
+            <TableBulkBar
+              count={selectedRows.length}
+              onClear={() => setSelectedIds(new Set())}
+              onExport={handleBulkExport}
+              onDelete={handleBulkDelete}
+            />
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-border bg-muted/40 text-left text-xs uppercase tracking-[0.05em] text-muted-foreground">
+                    <th className="w-10 py-3 pl-4">
+                      <Checkbox
+                        checked={
+                          allSelected
+                            ? true
+                            : someSelected
+                              ? "indeterminate"
+                              : false
+                        }
+                        onCheckedChange={(checked) =>
+                          toggleAll(checked === true)
+                        }
+                        aria-label="Select all stock items"
+                      />
+                    </th>
+                    <th className="px-4 py-3 font-medium">Item</th>
                   <th className="px-4 py-3 font-medium">SKU</th>
                   <th className="px-4 py-3 font-medium">Category</th>
                   <th className="px-4 py-3 text-right font-medium">Quantity</th>
@@ -182,8 +267,18 @@ function StocksListInner({ orgId }: { orgId: number }) {
                   return (
                     <tr
                       key={item.id}
-                      className="border-b border-border last:border-b-0 hover:bg-muted/20"
+                      data-state={selectedIds.has(item.id) ? "selected" : undefined}
+                      className="border-b border-border last:border-b-0 hover:bg-muted/20 data-[state=selected]:bg-muted/35"
                     >
+                      <td className="w-10 py-3 pl-4">
+                        <Checkbox
+                          checked={selectedIds.has(item.id)}
+                          onCheckedChange={(checked) =>
+                            toggleRow(item.id, checked === true)
+                          }
+                          aria-label={`Select ${item.itemName}`}
+                        />
+                      </td>
                       <td className="px-4 py-3">
                         <div className="font-medium text-foreground">
                           {item.itemName}
@@ -236,6 +331,7 @@ function StocksListInner({ orgId }: { orgId: number }) {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
     </div>

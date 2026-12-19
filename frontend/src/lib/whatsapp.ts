@@ -3,6 +3,17 @@ import path from "node:path";
 import QRCode from "qrcode";
 import { Client, LocalAuth } from "whatsapp-web.js";
 
+import { normalizeWhatsAppPhone } from "@/lib/whatsapp-config";
+
+export class WhatsAppSendError extends Error {
+  status: number;
+  constructor(message: string, status = 500) {
+    super(message);
+    this.name = "WhatsAppSendError";
+    this.status = status;
+  }
+}
+
 export type WhatsAppState =
   | "disconnected"
   | "initializing"
@@ -255,6 +266,62 @@ export async function disconnectWhatsApp(): Promise<WhatsAppStatusPayload> {
   });
 
   return getWhatsAppStatus();
+}
+
+export async function sendWhatsAppMessage(
+  phone: string,
+  message: string,
+): Promise<{ to: string; messageId: string | null }> {
+  const m = getManager();
+  if (m.state !== "ready" || !m.client) {
+    throw new WhatsAppSendError(
+      "WhatsApp is not connected. Link it in Settings first.",
+      409,
+    );
+  }
+
+  const normalized = normalizeWhatsAppPhone(phone);
+  if (!normalized) {
+    throw new WhatsAppSendError(
+      "Enter a valid WhatsApp number (10 digits or with country code).",
+      400,
+    );
+  }
+
+  const text = message.trim();
+  if (!text) {
+    throw new WhatsAppSendError("Message text is required.", 400);
+  }
+
+  let chatId = `${normalized}@c.us`;
+  try {
+    const numberId = await m.client.getNumberId(normalized);
+    if (!numberId) {
+      throw new WhatsAppSendError(
+        `+${normalized} is not registered on WhatsApp.`,
+        400,
+      );
+    }
+    chatId = numberId._serialized;
+  } catch (err) {
+    if (err instanceof WhatsAppSendError) {
+      throw err;
+    }
+    // Some whatsapp-web.js builds fail inside getNumberId; fall back to @c.us.
+  }
+
+  try {
+    const sent = await m.client.sendMessage(chatId, text);
+    return {
+      to: normalized,
+      messageId: sent?.id?._serialized ?? null,
+    };
+  } catch (err) {
+    throw new WhatsAppSendError(
+      err instanceof Error ? err.message : "Failed to send WhatsApp message.",
+      500,
+    );
+  }
 }
 
 export async function requireSession(cookieHeader: string | null): Promise<boolean> {

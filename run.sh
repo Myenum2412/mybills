@@ -68,6 +68,13 @@ die() { printf '%s✗%s %s\n' "$C_RED" "$C_RESET" "$*" >&2; exit 1; }
 
 # ------------------------------------------------------------ environment
 
+if [ -f "$ROOT/.env" ]; then
+  set -a
+  # shellcheck disable=SC1091
+  source "$ROOT/.env"
+  set +a
+fi
+
 export DB_PORT="${DB_PORT:-55432}"
 export PORT="${PORT:-8080}"
 export NEXT_PORT="${NEXT_PORT:-3000}"

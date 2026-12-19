@@ -6,8 +6,10 @@ import { Download, Printer, Search } from "lucide-react";
 
 import { useApp } from "@/components/AppProvider";
 import { useAuth } from "@/components/AuthProvider";
+import { TableBulkBar } from "@/components/TableBulkBar";
 import Stats07 from "@/components/stats-07";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { loadCustomers } from "@/lib/customers";
@@ -38,6 +40,9 @@ function ReportsInner({ orgId }: { orgId: number }) {
   const { notify, version } = useApp();
   const [invoices, setInvoices] = React.useState<Bill[]>([]);
   const [query, setQuery] = React.useState("");
+  const [selectedModules, setSelectedModules] = React.useState<Set<string>>(
+    () => new Set(),
+  );
 
   React.useEffect(() => {
     let cancelled = false;
@@ -210,6 +215,44 @@ function ReportsInner({ orgId }: { orgId: number }) {
     );
   });
 
+  const selectedRows = filteredRows.filter((row) =>
+    selectedModules.has(row.module),
+  );
+  const allSelected =
+    filteredRows.length > 0 && selectedRows.length === filteredRows.length;
+  const someSelected = selectedRows.length > 0 && !allSelected;
+
+  function toggleAll(checked: boolean) {
+    setSelectedModules(
+      checked ? new Set(filteredRows.map((row) => row.module)) : new Set(),
+    );
+  }
+
+  function toggleRow(moduleName: string, checked: boolean) {
+    setSelectedModules((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(moduleName);
+      else next.delete(moduleName);
+      return next;
+    });
+  }
+
+  function exportSelectedSummary() {
+    downloadCsv(
+      "workspace-summary-selected.csv",
+      ["Module", "Records", "Value (INR)", "Details"],
+      selectedRows.map((row) => [
+        row.module,
+        String(row.records),
+        row.value !== null ? row.value.toFixed(2) : "",
+        row.detail,
+      ]),
+    );
+    notify(
+      `Exported ${selectedRows.length} report${selectedRows.length === 1 ? "" : "s"}`,
+    );
+  }
+
   function exportAllSummary() {
     downloadCsv(
       "workspace-summary-report.csv",
@@ -307,10 +350,29 @@ function ReportsInner({ orgId }: { orgId: number }) {
       />
 
       <div className="flex flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card shadow-[var(--shadow-card)]">
+        <TableBulkBar
+          count={selectedRows.length}
+          onClear={() => setSelectedModules(new Set())}
+          onExport={exportSelectedSummary}
+          exportLabel="Export selected CSV"
+        />
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-sm">
             <thead>
               <tr className="border-b border-border bg-muted/40 text-left text-xs uppercase tracking-[0.05em] text-muted-foreground">
+                <th className="no-print w-10 py-3 pl-4">
+                  <Checkbox
+                    checked={
+                      allSelected
+                        ? true
+                        : someSelected
+                          ? "indeterminate"
+                          : false
+                    }
+                    onCheckedChange={(checked) => toggleAll(checked === true)}
+                    aria-label="Select all report rows"
+                  />
+                </th>
                 <th className="px-4 py-3 font-medium">Module</th>
                 <th className="px-4 py-3 text-right font-medium">Records</th>
                 <th className="px-4 py-3 text-right font-medium">Total / Balance</th>
@@ -324,8 +386,20 @@ function ReportsInner({ orgId }: { orgId: number }) {
               {filteredRows.map((row) => (
                 <tr
                   key={row.module}
-                  className="border-b border-border last:border-b-0 hover:bg-muted/20"
+                  data-state={
+                    selectedModules.has(row.module) ? "selected" : undefined
+                  }
+                  className="border-b border-border last:border-b-0 hover:bg-muted/20 data-[state=selected]:bg-muted/35"
                 >
+                  <td className="no-print w-10 py-3.5 pl-4">
+                    <Checkbox
+                      checked={selectedModules.has(row.module)}
+                      onCheckedChange={(checked) =>
+                        toggleRow(row.module, checked === true)
+                      }
+                      aria-label={`Select ${row.module}`}
+                    />
+                  </td>
                   <td className="px-4 py-3.5 font-medium text-foreground">
                     <Link
                       href={row.href}

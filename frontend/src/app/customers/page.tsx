@@ -6,9 +6,11 @@ import { Pencil, Plus, Search, Trash2, UsersIcon } from "lucide-react";
 
 import { useApp } from "@/components/AppProvider";
 import { useAuth } from "@/components/AuthProvider";
+import { downloadTableCsv, TableBulkBar } from "@/components/TableBulkBar";
 import Stats07 from "@/components/stats-07";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import {
   loadCustomers,
@@ -22,6 +24,9 @@ function CustomersListInner({ orgId }: { orgId: number }) {
     loadCustomers(orgId),
   );
   const [query, setQuery] = React.useState("");
+  const [selectedIds, setSelectedIds] = React.useState<Set<string>>(
+    () => new Set(),
+  );
 
   const activeCount = customers.filter((c) => c.status === "Active").length;
   const inactiveCount = customers.filter((c) => c.status === "Inactive").length;
@@ -43,11 +48,67 @@ function CustomersListInner({ orgId }: { orgId: number }) {
     );
   }, [customers, query]);
 
+  const selectedRows = filtered.filter((c) => selectedIds.has(c.id));
+  const allSelected =
+    filtered.length > 0 && selectedRows.length === filtered.length;
+  const someSelected = selectedRows.length > 0 && !allSelected;
+
+  function toggleAll(checked: boolean) {
+    setSelectedIds(checked ? new Set(filtered.map((c) => c.id)) : new Set());
+  }
+
+  function toggleRow(id: string, checked: boolean) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  function handleBulkExport() {
+    downloadTableCsv(
+      "customers-selected.csv",
+      ["Customer", "Phone / WhatsApp", "Email", "GST Number", "City", "Status"],
+      selectedRows.map((c) => [
+        c.customerName,
+        c.phone,
+        c.email,
+        c.gstNumber,
+        c.city,
+        c.status,
+      ]),
+    );
+    notify(
+      `Exported ${selectedRows.length} customer${selectedRows.length === 1 ? "" : "s"}`,
+    );
+  }
+
+  function handleBulkDelete() {
+    const idsToDelete = new Set(selectedRows.map((c) => c.id));
+    const next = customers.filter((c) => !idsToDelete.has(c.id));
+    try {
+      saveCustomers(orgId, next);
+      setCustomers(next);
+      setSelectedIds(new Set());
+      notify(
+        `Deleted ${idsToDelete.size} customer${idsToDelete.size === 1 ? "" : "s"}`,
+      );
+    } catch {
+      notify("Couldn't delete customers in this browser", "error");
+    }
+  }
+
   function handleDelete(id: string) {
     const next = customers.filter((c) => c.id !== id);
     try {
       saveCustomers(orgId, next);
       setCustomers(next);
+      setSelectedIds((prev) => {
+        const copy = new Set(prev);
+        copy.delete(id);
+        return copy;
+      });
       notify("Customer deleted");
     } catch {
       notify("Couldn't delete customer in this browser", "error");
@@ -158,11 +219,33 @@ function CustomersListInner({ orgId }: { orgId: number }) {
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-border bg-muted/40 text-left text-xs uppercase tracking-[0.05em] text-muted-foreground">
-                  <th className="px-4 py-3 font-medium">Customer</th>
+          <>
+            <TableBulkBar
+              count={selectedRows.length}
+              onClear={() => setSelectedIds(new Set())}
+              onExport={handleBulkExport}
+              onDelete={handleBulkDelete}
+            />
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-border bg-muted/40 text-left text-xs uppercase tracking-[0.05em] text-muted-foreground">
+                    <th className="w-10 py-3 pl-4">
+                      <Checkbox
+                        checked={
+                          allSelected
+                            ? true
+                            : someSelected
+                              ? "indeterminate"
+                              : false
+                        }
+                        onCheckedChange={(checked) =>
+                          toggleAll(checked === true)
+                        }
+                        aria-label="Select all customers"
+                      />
+                    </th>
+                    <th className="px-4 py-3 font-medium">Customer</th>
                   <th className="px-4 py-3 font-medium">Contact</th>
                   <th className="px-4 py-3 font-medium">GST Number</th>
                   <th className="px-4 py-3 font-medium">City</th>
@@ -174,8 +257,18 @@ function CustomersListInner({ orgId }: { orgId: number }) {
                 {filtered.map((customer) => (
                   <tr
                     key={customer.id}
-                    className="border-b border-border last:border-b-0 hover:bg-muted/20"
+                    data-state={selectedIds.has(customer.id) ? "selected" : undefined}
+                    className="border-b border-border last:border-b-0 hover:bg-muted/20 data-[state=selected]:bg-muted/35"
                   >
+                    <td className="w-10 py-3 pl-4">
+                      <Checkbox
+                        checked={selectedIds.has(customer.id)}
+                        onCheckedChange={(checked) =>
+                          toggleRow(customer.id, checked === true)
+                        }
+                        aria-label={`Select ${customer.customerName}`}
+                      />
+                    </td>
                     <td className="px-4 py-3">
                       <div className="font-medium text-foreground">
                         {customer.customerName}
@@ -233,6 +326,7 @@ function CustomersListInner({ orgId }: { orgId: number }) {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
     </div>
