@@ -44,59 +44,61 @@ export default function Stats07({
 }) {
   return (
     <section className="mb-5 w-full" aria-label={ariaLabel}>
-      <dl className="grid w-full grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <dl className="grid w-full grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-4">
         {items.map((item, index) => {
           const pct = clampPercent(item.percent);
           const fill = item.fill ?? DEFAULT_FILLS[index % DEFAULT_FILLS.length];
           return (
             <Card
-              className="min-w-0 border border-border p-4 shadow-[var(--shadow-card)] ring-0"
+              className="min-w-0 border border-border p-3 shadow-[var(--shadow-card)] ring-0 sm:p-4"
               key={item.name}
             >
-              <CardContent className="flex min-w-0 items-center gap-3 p-0">
-                <div className="relative flex size-[72px] shrink-0 items-center justify-center">
-                  <ChartContainer
-                    className="h-[72px] w-[72px]"
-                    config={chartConfig}
-                  >
-                    <RadialBarChart
-                      barSize={6}
-                      data={[{ ...item, percent: pct, fill }]}
-                      endAngle={-270}
-                      innerRadius={26}
-                      outerRadius={36}
-                      startAngle={90}
+              <CardContent className="flex min-w-0 flex-col items-center gap-2 p-0 text-center sm:flex-row sm:items-center sm:gap-3 sm:text-left">
+                <div className="relative flex size-[56px] shrink-0 items-center justify-center sm:size-[72px]">
+                  <div className="scale-[0.78] sm:scale-100">
+                    <ChartContainer
+                      className="h-[72px] w-[72px]"
+                      config={chartConfig}
                     >
-                      <PolarAngleAxis
-                        angleAxisId={0}
-                        axisLine={false}
-                        domain={[0, 100]}
-                        tick={false}
-                        type="number"
-                      />
-                      <RadialBar
-                        angleAxisId={0}
-                        background
-                        cornerRadius={10}
-                        dataKey="percent"
-                        fill={fill}
-                      />
-                    </RadialBarChart>
-                  </ChartContainer>
+                      <RadialBarChart
+                        barSize={6}
+                        data={[{ ...item, percent: pct, fill }]}
+                        endAngle={-270}
+                        innerRadius={26}
+                        outerRadius={36}
+                        startAngle={90}
+                      >
+                        <PolarAngleAxis
+                          angleAxisId={0}
+                          axisLine={false}
+                          domain={[0, 100]}
+                          tick={false}
+                          type="number"
+                        />
+                        <RadialBar
+                          angleAxisId={0}
+                          background
+                          cornerRadius={10}
+                          dataKey="percent"
+                          fill={fill}
+                        />
+                      </RadialBarChart>
+                    </ChartContainer>
+                  </div>
                   <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                    <span className="font-medium text-sm text-foreground tabular-nums">
+                    <span className="font-medium text-xs text-foreground tabular-nums sm:text-sm">
                       {pct}%
                     </span>
                   </div>
                 </div>
-                <div className="min-w-0">
-                  <dt className="truncate font-medium text-muted-foreground text-xs uppercase tracking-[0.06em]">
+                <div className="w-full min-w-0">
+                  <dt className="truncate font-medium text-muted-foreground text-[11px] uppercase tracking-[0.06em] sm:text-xs">
                     {item.name}
                   </dt>
-                  <dd className="mt-0.5 truncate font-semibold text-foreground text-lg leading-tight tabular-nums">
+                  <dd className="mt-0.5 truncate font-semibold text-foreground text-base leading-tight tabular-nums sm:text-lg">
                     {item.value}
                   </dd>
-                  <dd className="mt-0.5 truncate text-muted-foreground text-xs">
+                  <dd className="mt-0.5 truncate text-muted-foreground text-[11px] sm:text-xs">
                     {item.detail}
                   </dd>
                 </div>
