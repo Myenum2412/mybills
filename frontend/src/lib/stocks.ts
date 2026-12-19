@@ -13,6 +13,7 @@ export interface StockItemData {
   gstPercentage: string;
   location: string;
   notes: string;
+  imageDataUrl?: string;
 }
 
 export type StockStatus = "In stock" | "Low stock" | "Out of stock";
@@ -50,6 +51,7 @@ export function createBlankStockItem(): StockItemData {
     gstPercentage: "",
     location: "",
     notes: "",
+    imageDataUrl: "",
   };
 }
 

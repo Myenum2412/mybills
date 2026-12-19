@@ -3,17 +3,18 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, RotateCcw, Save } from "lucide-react";
+import { ArrowLeft, ImagePlus, RotateCcw, Save, Trash2 } from "lucide-react";
 
 import { useApp } from "@/components/AppProvider";
 import { useAuth } from "@/components/AuthProvider";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { formatMoney } from "@/lib/format";
+import { getDropdownOptions } from "@/lib/dropdown-options";
+import { formatMoney, initials } from "@/lib/format";
 import {
-  STOCK_UNITS,
   createBlankStockItem,
   getStockStatus,
   getStockValue,
@@ -48,9 +49,64 @@ function StockFormInner({
     Boolean(initialId && loadStockItems(orgId).some((i) => i.id === initialId)),
   );
   const [errors, setErrors] = React.useState<Record<string, string>>({});
+  const [imageError, setImageError] = React.useState<string | null>(null);
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const stockValue = getStockValue(form);
   const status = getStockStatus(form);
+  const unitOptions = React.useMemo(
+    () => getDropdownOptions(orgId, "stockUnits"),
+    [orgId],
+  );
+
+  function handleImageSelect(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      setImageError("Please select a valid image file (PNG, JPG, or WebP).");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setImageError("Image must be smaller than 5 MB.");
+      return;
+    }
+
+    setImageError(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === "string" ? reader.result : "";
+      if (!result) {
+        setImageError("Could not read image file.");
+        return;
+      }
+      const img = new window.Image();
+      img.onload = () => {
+        const maxSide = 400;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          setField("imageDataUrl", result);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const compressed = canvas.toDataURL("image/jpeg", 0.84);
+        setField("imageDataUrl", compressed);
+      };
+      img.onerror = () => {
+        setImageError("Unsupported or corrupted image file.");
+      };
+      img.src = result;
+    };
+    reader.onerror = () => setImageError("Could not read image file.");
+    reader.readAsDataURL(file);
+  }
 
   function setField<K extends keyof StockItemData>(
     key: K,
@@ -127,6 +183,81 @@ function StockFormInner({
 
       <form onSubmit={handleSubmit} className="space-y-5" noValidate>
         <section className="rounded-lg border border-border bg-card">
+          <div className="border-b border-border px-5 py-3.5">
+            <h2 className="text-sm font-semibold text-foreground">
+              Product Image
+            </h2>
+          </div>
+          <div className="p-5">
+            <div className="flex flex-wrap items-center gap-4">
+              <Avatar className="size-20 shrink-0 rounded-xl border border-border after:hidden">
+                {form.imageDataUrl ? (
+                  <AvatarImage
+                    src={form.imageDataUrl}
+                    alt={form.itemName || "Stock item preview"}
+                    className="rounded-xl object-cover"
+                  />
+                ) : null}
+                <AvatarFallback className="rounded-xl bg-[var(--surface-2)] text-lg font-semibold text-foreground">
+                  {initials(form.itemName || "ST")}
+                </AvatarFallback>
+              </Avatar>
+
+              <div className="min-w-0 flex-1 space-y-2">
+                <div>
+                  <Label htmlFor="st-image" className="text-sm font-medium">
+                    Upload Product Photo
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    PNG, JPG, or WebP up to 5 MB. Shown in the Product Image
+                    column of the Stocks table and on the Stock Details page.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    ref={fileInputRef}
+                    id="st-image"
+                    type="file"
+                    accept="image/*"
+                    onChange={handleImageSelect}
+                    className="sr-only"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <ImagePlus className="size-3.5" aria-hidden="true" />
+                    {form.imageDataUrl ? "Change image" : "Upload image"}
+                  </Button>
+                  {form.imageDataUrl && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setField("imageDataUrl", "");
+                        setImageError(null);
+                      }}
+                      className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    >
+                      <Trash2 className="size-3.5" aria-hidden="true" />
+                      Remove
+                    </Button>
+                  )}
+                </div>
+                {imageError && (
+                  <p className="text-xs text-destructive" role="alert">
+                    {imageError}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="rounded-lg border border-border bg-card">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
             <h2 className="text-sm font-semibold text-foreground">
               Item Details
@@ -151,6 +282,7 @@ function StockFormInner({
               </Badge>
             </div>
           </div>
+
           <div className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4">
             <div className="grid gap-1.5 sm:col-span-2">
               <Label htmlFor="st-name">
@@ -187,7 +319,7 @@ function StockFormInner({
                 className={inputClass}
               >
                 <option value="" />
-                {STOCK_UNITS.map((unit) => (
+                {unitOptions.map((unit) => (
                   <option key={unit} value={unit}>
                     {unit}
                   </option>

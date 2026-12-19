@@ -2,17 +2,23 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { PackageIcon, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Eye, PackageIcon, Pencil, Plus, Search, Trash2 } from "lucide-react";
 
 import { useApp } from "@/components/AppProvider";
 import { useAuth } from "@/components/AuthProvider";
-import { downloadTableCsv, TableBulkBar } from "@/components/TableBulkBar";
+import {
+  downloadTableCsv,
+  isInteractiveRowClick,
+  TableBulkBar,
+} from "@/components/TableBulkBar";
 import Stats07 from "@/components/stats-07";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, initials } from "@/lib/format";
 import {
   getStockStatus,
   getStockValue,
@@ -29,6 +35,7 @@ const statusVariant: Record<StockStatus, "default" | "secondary" | "destructive"
 };
 
 function StocksListInner({ orgId }: { orgId: number }) {
+  const router = useRouter();
   const { notify } = useApp();
   const [items, setItems] = React.useState<StockItemData[]>(() =>
     loadStockItems(orgId),
@@ -252,6 +259,7 @@ function StocksListInner({ orgId }: { orgId: number }) {
                         aria-label="Select all stock items"
                       />
                     </th>
+                    <th className="w-24 px-3 py-3 font-medium">Product Image</th>
                     <th className="px-4 py-3 font-medium">Item</th>
                   <th className="px-4 py-3 font-medium">SKU</th>
                   <th className="px-4 py-3 font-medium">Category</th>
@@ -268,9 +276,18 @@ function StocksListInner({ orgId }: { orgId: number }) {
                     <tr
                       key={item.id}
                       data-state={selectedIds.has(item.id) ? "selected" : undefined}
-                      className="border-b border-border last:border-b-0 hover:bg-muted/20 data-[state=selected]:bg-muted/35"
+                      onClick={(event) => {
+                        if (isInteractiveRowClick(event.target)) return;
+                        router.push(
+                          `/stocks/view?id=${encodeURIComponent(item.id)}`,
+                        );
+                      }}
+                      className="cursor-pointer border-b border-border last:border-b-0 hover:bg-muted/20 data-[state=selected]:bg-muted/35"
                     >
-                      <td className="w-10 py-3 pl-4">
+                      <td
+                        className="w-10 py-3 pl-4"
+                        onClick={(event) => event.stopPropagation()}
+                      >
                         <Checkbox
                           checked={selectedIds.has(item.id)}
                           onCheckedChange={(checked) =>
@@ -279,15 +296,34 @@ function StocksListInner({ orgId }: { orgId: number }) {
                           aria-label={`Select ${item.itemName}`}
                         />
                       </td>
+                      <td className="w-16 px-3 py-3">
+                        <Avatar className="size-10 shrink-0 rounded-lg border border-border after:hidden">
+                          {item.imageDataUrl ? (
+                            <AvatarImage
+                              src={item.imageDataUrl}
+                              alt={item.itemName}
+                              className="rounded-lg object-cover"
+                            />
+                          ) : null}
+                          <AvatarFallback className="rounded-lg bg-[var(--surface-2)] text-xs font-semibold text-foreground">
+                            {initials(item.itemName || "ST")}
+                          </AvatarFallback>
+                        </Avatar>
+                      </td>
                       <td className="px-4 py-3">
-                        <div className="font-medium text-foreground">
-                          {item.itemName}
+                        <div className="min-w-0">
+                          <Link
+                            href={`/stocks/view?id=${encodeURIComponent(item.id)}`}
+                            className="block truncate font-medium text-foreground hover:text-primary hover:underline"
+                          >
+                            {item.itemName}
+                          </Link>
+                          {item.brand && (
+                            <div className="truncate text-xs text-muted-foreground">
+                              {item.brand}
+                            </div>
+                          )}
                         </div>
-                        {item.brand && (
-                          <div className="text-xs text-muted-foreground">
-                            {item.brand}
-                          </div>
-                        )}
                       </td>
                       <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
                         {item.sku || "—"}
@@ -306,6 +342,14 @@ function StocksListInner({ orgId }: { orgId: number }) {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex justify-end gap-1">
+                          <Link
+                            href={`/stocks/view?id=${encodeURIComponent(item.id)}`}
+                            aria-label={`View ${item.itemName}`}
+                            className="icon-btn size-8"
+                            title="View"
+                          >
+                            <Eye className="size-4" aria-hidden="true" />
+                          </Link>
                           <Link
                             href={`/stocks/new?id=${encodeURIComponent(item.id)}`}
                             aria-label={`Edit ${item.itemName}`}

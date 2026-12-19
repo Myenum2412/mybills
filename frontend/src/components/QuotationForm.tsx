@@ -3,14 +3,13 @@
 import * as React from "react";
 import { Eye, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
 
+import { useAuth } from "@/components/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { getDropdownOptions } from "@/lib/dropdown-options";
 import { formatMoney } from "@/lib/format";
 import {
-  UNIT_OPTIONS,
-  UNIT_TYPE_OPTIONS,
-  WARRANTY_TYPE_OPTIONS,
   calculateQuotationTotals,
   createBlankEquipmentItem,
   createBlankLowSideItem,
@@ -74,6 +73,20 @@ export function QuotationForm({
   onPreview,
   onReset,
 }: QuotationFormProps) {
+  const { auth } = useAuth();
+  const orgId = auth?.activeOrgId ?? auth?.organizations[0]?.id ?? 0;
+  const unitTypeOptions = React.useMemo(
+    () => getDropdownOptions(orgId, "quotationUnitTypes"),
+    [orgId],
+  );
+  const unitOptions = React.useMemo(
+    () => getDropdownOptions(orgId, "quotationUnits"),
+    [orgId],
+  );
+  const warrantyTypeOptions = React.useMemo(
+    () => getDropdownOptions(orgId, "warrantyTypes"),
+    [orgId],
+  );
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const totals = React.useMemo(() => calculateQuotationTotals(value), [value]);
 
@@ -306,7 +319,7 @@ export function QuotationForm({
               className={inputClass}
             >
               <option value="" />
-              {UNIT_TYPE_OPTIONS.map((option) => (
+              {unitTypeOptions.map((option) => (
                 <option key={option} value={option}>
                   {option}
                 </option>
@@ -444,7 +457,7 @@ export function QuotationForm({
                         className={tableInputClass}
                       >
                         <option value="" />
-                        {UNIT_OPTIONS.map((unit) => (
+                        {unitOptions.map((unit) => (
                           <option key={unit} value={unit}>
                             {unit}
                           </option>
@@ -686,7 +699,7 @@ export function QuotationForm({
                         className={tableInputClass}
                       >
                         <option value="" />
-                        {UNIT_OPTIONS.map((unit) => (
+                        {unitOptions.map((unit) => (
                           <option key={unit} value={unit}>
                             {unit}
                           </option>
@@ -1010,7 +1023,7 @@ export function QuotationForm({
                 className={inputClass}
               >
                 <option value="" />
-                {WARRANTY_TYPE_OPTIONS.map((option) => (
+                {warrantyTypeOptions.map((option) => (
                   <option key={option} value={option}>
                     {option}
                   </option>

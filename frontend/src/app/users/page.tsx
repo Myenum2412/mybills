@@ -1,11 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Eye } from "lucide-react";
 
 import { useApp } from "@/components/AppProvider";
 import { useAuth } from "@/components/AuthProvider";
 import { IconAlert, IconPencil, IconPlus, IconTrash, IconX } from "@/components/Icons";
-import { downloadTableCsv, TableBulkBar } from "@/components/TableBulkBar";
+import {
+  downloadTableCsv,
+  isInteractiveRowClick,
+  TableBulkBar,
+} from "@/components/TableBulkBar";
 import Stats07 from "@/components/stats-07";
 import { UserDialog } from "@/components/UserDialog";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -41,6 +48,7 @@ function formatJoined(value: string): string {
 }
 
 export default function UsersPage() {
+  const router = useRouter();
   const { auth, refreshAuth, canManageUsers } = useAuth();
   const { version, refresh, notify } = useApp();
 
@@ -315,9 +323,16 @@ export default function UsersPage() {
                     <tr
                       key={member.id}
                       data-state={selectedIds.has(member.id) ? "selected" : undefined}
-                      className="data-[state=selected]:bg-muted/35"
+                      onClick={(event) => {
+                        if (isInteractiveRowClick(event.target)) return;
+                        router.push(`/users/view?id=${member.id}`);
+                      }}
+                      className="cursor-pointer data-[state=selected]:bg-muted/35"
                     >
-                      <td className="w-10 pl-4">
+                      <td
+                        className="w-10 pl-4"
+                        onClick={(event) => event.stopPropagation()}
+                      >
                         <Checkbox
                           checked={selectedIds.has(member.id)}
                           onCheckedChange={(checked) =>
@@ -333,9 +348,12 @@ export default function UsersPage() {
                           </span>
                           <div className="bill-cell">
                             <span className="user-name-line">
-                              <span className="bill-title">
+                              <Link
+                                href={`/users/view?id=${member.id}`}
+                                className="bill-title hover:text-primary hover:underline"
+                              >
                                 {member.name}
-                              </span>
+                              </Link>
                               {member.isSelf && (
                                 <span className="self-pill">You</span>
                               )}
@@ -357,6 +375,14 @@ export default function UsersPage() {
                         </span>
                       </td>
                       <td className="row-actions">
+                        <Link
+                          href={`/users/view?id=${member.id}`}
+                          className="icon-btn row-btn"
+                          aria-label={`View ${member.name}`}
+                          title="View user"
+                        >
+                          <Eye className="size-4" aria-hidden="true" />
+                        </Link>
                         {canEdit && (
                           <button
                             type="button"

@@ -10,8 +10,8 @@ import { useAuth } from "@/components/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { getDropdownOptions } from "@/lib/dropdown-options";
 import {
-  PETTY_CASH_MODES,
   createBlankPettyCashEntry,
   loadPettyCashEntries,
   savePettyCashEntries,
@@ -49,6 +49,10 @@ function PettyCashFormInner({
     ),
   );
   const [errors, setErrors] = React.useState<Record<string, string>>({});
+  const modeOptions = React.useMemo(
+    () => getDropdownOptions(orgId, "pettyCashModes"),
+    [orgId],
+  );
 
   function setField<K extends keyof PettyCashEntry>(
     key: K,
@@ -245,7 +249,7 @@ function PettyCashFormInner({
                 className={inputClass}
               >
                 <option value="" />
-                {PETTY_CASH_MODES.map((mode) => (
+                {modeOptions.map((mode) => (
                   <option key={mode} value={mode}>
                     {mode}
                   </option>

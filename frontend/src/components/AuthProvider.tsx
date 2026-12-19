@@ -11,6 +11,7 @@ import {
 } from "react";
 
 import { api, ApiError } from "@/lib/api";
+import { seedDemoDataForOrg } from "@/lib/demo-seed";
 import type { AuthPayload, LoginResponse } from "@/lib/types";
 
 export type AuthStatus = "loading" | "authenticated" | "unauthenticated";
@@ -45,6 +46,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
   const [auth, setAuth] = useState<AuthPayload | null>(null);
 
   const adopt = useCallback((payload: AuthPayload) => {
+    seedDemoDataForOrg(payload.user.email, payload.activeOrgId);
     setAuth(payload);
     setStatus("authenticated");
   }, []);

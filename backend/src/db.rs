@@ -277,8 +277,69 @@ struct SeedBill {
     paid: bool,
 }
 
-/// Demo data relative to today so the dashboard always has something to show.
-/// Only inserted when the bills table is empty.
+const LEGACY_SEED_VENDORS: &[&str] = &[
+    "Parkview Residences",
+    "City Power",
+    "City Water",
+    "FiberNet",
+    "Netflix",
+    "Spotify",
+    "SafeDrive Insurance",
+    "FreshMart",
+    "IronWorks Gym",
+    "Telco One",
+    "Osteria Roma",
+    "DriveBox",
+    "Northside Clinic",
+    "SkyHigh Air",
+    "StreamCo",
+];
+
+async fn insert_seed_bills(
+    client: &deadpool_postgres::Client,
+    org_id: i64,
+) -> Result<usize, BoxError> {
+    let today = Utc::now().date_naive();
+    let bills = seed_bills();
+    let count = bills.len();
+
+    for bill in bills {
+        let due_date = today + Duration::days(bill.due_in_days);
+        let paid_at = if bill.paid {
+            due_date
+                .and_hms_opt(10, 0, 0)
+                .map(|naive| naive.and_utc())
+        } else {
+            None
+        };
+        let created_date = (due_date - Duration::days(7))
+            .and_hms_opt(9, 0, 0)
+            .map(|naive| naive.and_utc())
+            .unwrap_or_else(Utc::now);
+        client
+            .execute(
+                "INSERT INTO bills (org_id, title, vendor, amount, category, due_date, paid_at, notes, created_at, updated_at) \
+                 VALUES ($1, $2, $3, $4::float8::numeric(12, 2), $5, $6, $7, $8, $9, $9)",
+                &[
+                    &org_id,
+                    &bill.title,
+                    &bill.vendor,
+                    &bill.amount,
+                    &bill.category,
+                    &due_date,
+                    &paid_at,
+                    &bill.notes,
+                    &created_date,
+                ],
+            )
+            .await?;
+    }
+
+    Ok(count)
+}
+
+/// Demo data relative to today so `/invoices` and dashboards always have
+/// realistic Indian business invoices to show. Only inserted when the bills table is empty.
 pub async fn seed_if_empty(pool: &Pool) -> Result<usize, BoxError> {
     let client = pool.get().await?;
     let count: i64 = client
@@ -294,88 +355,141 @@ pub async fn seed_if_empty(pool: &Pool) -> Result<usize, BoxError> {
         .await?
         .get("id");
 
-    let today = Utc::now().date_naive();
-    let bills = seed_bills();
+    insert_seed_bills(&client, org_id).await
+}
 
-    for bill in bills {
-        let due_date = today + Duration::days(bill.due_in_days);
-        let paid_at = if bill.paid {
-            due_date
-                .and_hms_opt(10, 0, 0)
-                .map(|naive| naive.and_utc())
-        } else {
-            None
-        };
-        client
-            .execute(
-                "INSERT INTO bills (org_id, title, vendor, amount, category, due_date, paid_at, notes) \
-                 VALUES ($1, $2, $3, $4::float8::numeric(12, 2), $5, $6, $7, $8)",
-                &[
-                    &org_id,
-                    &bill.title,
-                    &bill.vendor,
-                    &bill.amount,
-                    &bill.category,
-                    &due_date,
-                    &paid_at,
-                    &bill.notes,
-                ],
-            )
-            .await?;
+/// Replaces legacy US personal-finance seed rows (Parkview Residences, Netflix, etc.)
+/// in the default organization with the Indian business default invoices while leaving
+/// any user-created invoices untouched. Safe and idempotent on every startup.
+pub async fn upgrade_legacy_seed_bills(pool: &Pool) -> Result<usize, BoxError> {
+    let client = pool.get().await?;
+    let Some(org_row) = client
+        .query_opt("SELECT id FROM organizations ORDER BY id ASC LIMIT 1", &[])
+        .await?
+    else {
+        return Ok(0);
+    };
+    let org_id: i64 = org_row.get("id");
+
+    let legacy_count: i64 = client
+        .query_one(
+            "SELECT COUNT(*)::bigint AS count FROM bills \
+             WHERE org_id = $1 AND vendor = ANY($2)",
+            &[&org_id, &LEGACY_SEED_VENDORS],
+        )
+        .await?
+        .get("count");
+
+    if legacy_count == 0 {
+        return Ok(0);
     }
 
-    // Make the demo data look settled rather than all created "just now".
     client
         .execute(
-            "UPDATE bills SET created_at = due_date - INTERVAL '7 days', updated_at = due_date - INTERVAL '7 days'",
-            &[],
+            "DELETE FROM bills WHERE org_id = $1 AND vendor = ANY($2)",
+            &[&org_id, &LEGACY_SEED_VENDORS],
         )
         .await?;
 
-    Ok(seed_bills().len())
+    insert_seed_bills(&client, org_id).await
+}
+
+/// Ensures the default organization has demo teammates across configured roles
+/// (`general_admin`, `admin`, `manager`, `staff`, `member`). Safe to run on every
+/// startup: skips any email that already exists.
+pub async fn seed_demo_team(pool: &Pool) -> Result<usize, BoxError> {
+    let client = pool.get().await?;
+    let Some(org_row) = client
+        .query_opt("SELECT id FROM organizations ORDER BY id ASC LIMIT 1", &[])
+        .await?
+    else {
+        return Ok(0);
+    };
+    let org_id: i64 = org_row.get("id");
+
+    let teammates: &[(&str, &str, &str, &str)] = &[
+        ("ananya@mybills.app", "Ananya Rao", "+91 98401 11223", "general_admin"),
+        ("vikram@mybills.app", "Vikram Menon", "+91 98401 22334", "admin"),
+        ("priya@mybills.app", "Priya Nair", "+91 98401 33445", "manager"),
+        ("arjun@mybills.app", "Arjun Verma", "+91 98401 44556", "staff"),
+        ("meera@mybills.app", "Meera Iyer", "+91 98401 55667", "member"),
+    ];
+
+    let mut inserted = 0usize;
+    let password_hash = crate::auth::hash_password(crate::auth::DEMO_PASSWORD)?;
+
+    for (email, name, phone, role) in teammates {
+        let existing = client
+            .query_opt(
+                "SELECT id FROM users WHERE lower(email) = lower($1)",
+                &[email],
+            )
+            .await?;
+        if existing.is_some() {
+            continue;
+        }
+        let user_id: i64 = client
+            .query_one(
+                "INSERT INTO users (email, name, phone, password_hash, email_verified) \
+                 VALUES ($1, $2, $3, $4, true) RETURNING id",
+                &[email, name, phone, &password_hash],
+            )
+            .await?
+            .get("id");
+        client
+            .execute(
+                "INSERT INTO memberships (user_id, org_id, role) VALUES ($1, $2, $3) \
+                 ON CONFLICT (user_id, org_id) DO NOTHING",
+                &[&user_id, &org_id, role],
+            )
+            .await?;
+        inserted += 1;
+    }
+
+    Ok(inserted)
 }
 
 fn seed_bills() -> Vec<SeedBill> {
     vec![
-        // Current cycle
-        SeedBill { title: "Rent", vendor: "Parkview Residences", amount: 1850.00, category: "Housing", due_in_days: -17, notes: "Monthly apartment rent", paid: true },
-        SeedBill { title: "Electricity", vendor: "City Power", amount: 132.40, category: "Utilities", due_in_days: 2, notes: "", paid: false },
-        SeedBill { title: "Internet", vendor: "FiberNet", amount: 59.99, category: "Utilities", due_in_days: -3, notes: "Fiber 500 Mbps plan", paid: false },
-        SeedBill { title: "Netflix", vendor: "Netflix", amount: 15.49, category: "Subscriptions", due_in_days: 5, notes: "", paid: false },
-        SeedBill { title: "Spotify Family", vendor: "Spotify", amount: 16.99, category: "Subscriptions", due_in_days: -10, notes: "", paid: true },
-        SeedBill { title: "Car Insurance", vendor: "SafeDrive Insurance", amount: 142.00, category: "Insurance", due_in_days: 11, notes: "Comprehensive cover", paid: false },
-        SeedBill { title: "Grocery Run", vendor: "FreshMart", amount: 86.25, category: "Food", due_in_days: -6, notes: "", paid: true },
-        SeedBill { title: "Gym Membership", vendor: "IronWorks Gym", amount: 45.00, category: "Health", due_in_days: 8, notes: "", paid: false },
-        SeedBill { title: "Mobile Plan", vendor: "Telco One", amount: 38.00, category: "Utilities", due_in_days: -12, notes: "40 GB + unlimited calls", paid: true },
+        // Current cycle (mix of paid, pending, and overdue)
+        SeedBill { title: "Office & Warehouse Rent", vendor: "Guindy Business Park", amount: 45000.00, category: "Housing", due_in_days: -16, notes: "Monthly lease for Chennai unit · GST invoice attached", paid: true },
+        SeedBill { title: "Commercial Electricity Bill", vendor: "TANGEDCO Electricity Board", amount: 18450.00, category: "Utilities", due_in_days: 3, notes: "HT connection billing cycle", paid: false },
+        SeedBill { title: "Business Fiber Broadband", vendor: "Airtel Business Fiber", amount: 3499.00, category: "Utilities", due_in_days: -5, notes: "300 Mbps static IP plan", paid: false },
+        SeedBill { title: "Copper Piping Supply — Lot A", vendor: "Apex Commercial Towers", amount: 68500.00, category: "Other", due_in_days: -2, notes: "Soft copper coil 1/2\" + insulation sleeves", paid: false },
+        SeedBill { title: "Annual Maintenance Contract Q4", vendor: "Greenleaf Hospitality Pvt Ltd", amount: 32000.00, category: "Other", due_in_days: -10, notes: "Preventive maintenance & gas top-up", paid: true },
+        SeedBill { title: "Cloud Accounting Subscription", vendor: "Zoho Books", amount: 2499.00, category: "Subscriptions", due_in_days: 6, notes: "Professional plan annual renewal", paid: false },
+        SeedBill { title: "Commercial Vehicle Insurance", vendor: "ICICI Lombard Insurance", amount: 14800.00, category: "Insurance", due_in_days: 11, notes: "Service van comprehensive cover", paid: false },
+        SeedBill { title: "Express Courier & Freight", vendor: "BlueDart Express", amount: 4250.00, category: "Transport", due_in_days: -8, notes: "Spare parts dispatch to Kochi & Pune", paid: true },
+        SeedBill { title: "Staff Pantry & Refreshments", vendor: "Sree Annapoorna Supplies", amount: 5600.00, category: "Food", due_in_days: -12, notes: "Monthly tea, coffee, and snacks", paid: true },
         // Previous month
-        SeedBill { title: "Rent", vendor: "Parkview Residences", amount: 1850.00, category: "Housing", due_in_days: -47, notes: "", paid: true },
-        SeedBill { title: "Water Bill", vendor: "City Water", amount: 41.30, category: "Utilities", due_in_days: -22, notes: "", paid: false },
-        SeedBill { title: "Electricity", vendor: "City Power", amount: 118.70, category: "Utilities", due_in_days: -45, notes: "", paid: true },
-        SeedBill { title: "Groceries", vendor: "FreshMart", amount: 310.40, category: "Food", due_in_days: -40, notes: "", paid: true },
-        SeedBill { title: "Dining Out", vendor: "Osteria Roma", amount: 96.00, category: "Food", due_in_days: -33, notes: "", paid: true },
-        SeedBill { title: "Cloud Storage", vendor: "DriveBox", amount: 9.99, category: "Subscriptions", due_in_days: -35, notes: "2 TB plan", paid: true },
+        SeedBill { title: "Office & Warehouse Rent", vendor: "Guindy Business Park", amount: 45000.00, category: "Housing", due_in_days: -46, notes: "Monthly lease payment", paid: true },
+        SeedBill { title: "2.0 TR Outdoor Unit Supply", vendor: "Surya Precision Engineering", amount: 92000.00, category: "Other", due_in_days: -41, notes: "2 units supplied with mounting brackets", paid: true },
+        SeedBill { title: "Commercial Electricity Bill", vendor: "TANGEDCO Electricity Board", amount: 16200.00, category: "Utilities", due_in_days: -38, notes: "", paid: true },
+        SeedBill { title: "Business Fiber Broadband", vendor: "Airtel Business Fiber", amount: 3499.00, category: "Utilities", due_in_days: -35, notes: "300 Mbps static IP plan", paid: true },
+        SeedBill { title: "Installation & Commissioning", vendor: "Coastal Care Diagnostics", amount: 28500.00, category: "Other", due_in_days: -32, notes: "Weekend diagnostic center installation", paid: true },
+        SeedBill { title: "Anchor Bolts & Fasteners", vendor: "Metro Fasteners", amount: 6400.00, category: "Other", due_in_days: -29, notes: "Hardware stock replenishment", paid: true },
         // Two months ago
-        SeedBill { title: "Rent", vendor: "Parkview Residences", amount: 1850.00, category: "Housing", due_in_days: -77, notes: "", paid: true },
-        SeedBill { title: "Car Insurance", vendor: "SafeDrive Insurance", amount: 142.00, category: "Insurance", due_in_days: -75, notes: "", paid: true },
-        SeedBill { title: "Doctor Visit", vendor: "Northside Clinic", amount: 120.00, category: "Health", due_in_days: -65, notes: "", paid: true },
-        SeedBill { title: "Internet", vendor: "FiberNet", amount: 59.99, category: "Utilities", due_in_days: -70, notes: "", paid: true },
+        SeedBill { title: "Office & Warehouse Rent", vendor: "Guindy Business Park", amount: 45000.00, category: "Housing", due_in_days: -76, notes: "", paid: true },
+        SeedBill { title: "Multi-Site Servicing Invoice", vendor: "Metro Retail Ventures", amount: 54000.00, category: "Other", due_in_days: -70, notes: "3 showroom units serviced", paid: true },
+        SeedBill { title: "Equipment Health Checkup", vendor: "Coastal Care Diagnostics", amount: 12000.00, category: "Health", due_in_days: -66, notes: "Annual filter sanitization", paid: true },
+        SeedBill { title: "Commercial Electricity Bill", vendor: "TANGEDCO Electricity Board", amount: 17150.00, category: "Utilities", due_in_days: -63, notes: "", paid: true },
         // Three months ago
-        SeedBill { title: "Rent", vendor: "Parkview Residences", amount: 1850.00, category: "Housing", due_in_days: -107, notes: "", paid: true },
-        SeedBill { title: "Flight Tickets", vendor: "SkyHigh Air", amount: 420.00, category: "Transport", due_in_days: -100, notes: "", paid: true },
-        SeedBill { title: "Home Insurance", vendor: "SafeDrive Insurance", amount: 185.50, category: "Insurance", due_in_days: -95, notes: "", paid: true },
-        SeedBill { title: "Groceries", vendor: "FreshMart", amount: 290.75, category: "Food", due_in_days: -90, notes: "", paid: true },
+        SeedBill { title: "Office & Warehouse Rent", vendor: "Guindy Business Park", amount: 45000.00, category: "Housing", due_in_days: -106, notes: "", paid: true },
+        SeedBill { title: "Cold Storage Duct Insulation", vendor: "Deccan Warehouse Logistics", amount: 78000.00, category: "Other", due_in_days: -100, notes: "Hyderabad warehouse phase 1", paid: true },
+        SeedBill { title: "Transit & Delivery Fleet Fuel", vendor: "IndianOil Fleet Card", amount: 18900.00, category: "Transport", due_in_days: -96, notes: "Diesel refills across 2 service vans", paid: true },
+        SeedBill { title: "Business Liability Insurance", vendor: "ICICI Lombard Insurance", amount: 22500.00, category: "Insurance", due_in_days: -92, notes: "Site work liability policy", paid: true },
         // Four months ago
-        SeedBill { title: "Rent", vendor: "Parkview Residences", amount: 1850.00, category: "Housing", due_in_days: -138, notes: "", paid: true },
-        SeedBill { title: "Electricity", vendor: "City Power", amount: 141.20, category: "Utilities", due_in_days: -130, notes: "", paid: true },
-        SeedBill { title: "Spotify Family", vendor: "Spotify", amount: 16.99, category: "Subscriptions", due_in_days: -120, notes: "", paid: true },
-        SeedBill { title: "Groceries", vendor: "FreshMart", amount: 280.60, category: "Food", due_in_days: -115, notes: "", paid: true },
+        SeedBill { title: "Office & Warehouse Rent", vendor: "Guindy Business Park", amount: 45000.00, category: "Housing", due_in_days: -137, notes: "", paid: true },
+        SeedBill { title: "Control Cable & Drain Piping", vendor: "Apex Commercial Towers", amount: 36800.00, category: "Other", due_in_days: -130, notes: "4-core shielded cable + uPVC pipe", paid: true },
+        SeedBill { title: "Commercial Electricity Bill", vendor: "TANGEDCO Electricity Board", amount: 15800.00, category: "Utilities", due_in_days: -125, notes: "", paid: true },
+        SeedBill { title: "Team Safety Training Workshop", vendor: "National Safety Council", amount: 9500.00, category: "Education", due_in_days: -119, notes: "Annual technician certification", paid: true },
         // Five months ago
-        SeedBill { title: "Rent", vendor: "Parkview Residences", amount: 1850.00, category: "Housing", due_in_days: -168, notes: "", paid: true },
-        SeedBill { title: "Car Insurance", vendor: "SafeDrive Insurance", amount: 142.00, category: "Insurance", due_in_days: -160, notes: "", paid: true },
-        SeedBill { title: "Internet", vendor: "FiberNet", amount: 59.99, category: "Utilities", due_in_days: -155, notes: "", paid: true },
-        SeedBill { title: "Groceries", vendor: "FreshMart", amount: 265.30, category: "Food", due_in_days: -145, notes: "", paid: true },
+        SeedBill { title: "Office & Warehouse Rent", vendor: "Guindy Business Park", amount: 45000.00, category: "Housing", due_in_days: -167, notes: "", paid: true },
+        SeedBill { title: "R32 Refrigerant Cylinder Stock", vendor: "Greenleaf Hospitality Pvt Ltd", amount: 40800.00, category: "Other", due_in_days: -160, notes: "8 cylinders supplied", paid: true },
+        SeedBill { title: "Business Fiber Broadband", vendor: "Airtel Business Fiber", amount: 3499.00, category: "Utilities", due_in_days: -155, notes: "", paid: true },
+        SeedBill { title: "Annual GST Filing Software", vendor: "Zoho Books", amount: 6999.00, category: "Subscriptions", due_in_days: -148, notes: "Compliance add-on renewal", paid: true },
         // Next cycle (upcoming)
-        SeedBill { title: "Rent", vendor: "Parkview Residences", amount: 1850.00, category: "Housing", due_in_days: 14, notes: "", paid: false },
-        SeedBill { title: "Streaming Bundle", vendor: "StreamCo", amount: 24.99, category: "Subscriptions", due_in_days: 20, notes: "", paid: false },
+        SeedBill { title: "Office & Warehouse Rent", vendor: "Guindy Business Park", amount: 45000.00, category: "Housing", due_in_days: 14, notes: "Next month lease payment", paid: false },
+        SeedBill { title: "Preventive AMC — Phase 2", vendor: "Deccan Warehouse Logistics", amount: 26500.00, category: "Other", due_in_days: 20, notes: "Scheduled warehouse maintenance", paid: false },
     ]
 }

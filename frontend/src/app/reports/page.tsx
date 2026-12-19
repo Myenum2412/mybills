@@ -2,57 +2,75 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Download, Printer, Search } from "lucide-react";
+import {
+  Download,
+  Printer,
+  TrendingUpIcon,
+  ArrowUpRightIcon,
+  CheckCircle2Icon,
+  AlertTriangleIcon,
+} from "lucide-react";
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 
 import { useApp } from "@/components/AppProvider";
 import { useAuth } from "@/components/AuthProvider";
-import { TableBulkBar } from "@/components/TableBulkBar";
-import Stats07 from "@/components/stats-07";
+import { downloadTableCsv } from "@/components/TableBulkBar";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { loadCustomers } from "@/lib/customers";
-import { formatMoney, statusLabel } from "@/lib/format";
+import { formatMoney, formatMoneyCompact } from "@/lib/format";
 import { getPettyCashAmount, loadPettyCashEntries } from "@/lib/petty-cash";
 import { calculateQuotationTotals, loadQuotations } from "@/lib/quotation";
 import { getStockStatus, getStockValue, loadStockItems } from "@/lib/stocks";
-import type { Bill } from "@/lib/types";
+import type { Bill, Summary } from "@/lib/types";
 
-function downloadCsv(filename: string, headers: string[], rows: string[][]) {
-  const escape = (v: string) => `"${v.replaceAll('"', '""')}"`;
-  const csv = [
-    headers.map(escape).join(","),
-    ...rows.map((r) => r.map(escape).join(",")),
-  ].join("\n");
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+const CHART_COLORS = [
+  "#167a55",
+  "#2f6fa8",
+  "#b7791f",
+  "#d1653f",
+  "#0f8a8a",
+  "#7c5cbf",
+];
+
+function moneyTooltip(value: unknown): string {
+  return formatMoney(Number(value ?? 0));
 }
 
-function ReportsInner({ orgId }: { orgId: number }) {
+function ReportsChartsInner({ orgId }: { orgId: number }) {
   const { notify, version } = useApp();
   const [invoices, setInvoices] = React.useState<Bill[]>([]);
-  const [query, setQuery] = React.useState("");
-  const [selectedModules, setSelectedModules] = React.useState<Set<string>>(
-    () => new Set(),
-  );
+  const [summary, setSummary] = React.useState<Summary | null>(null);
 
   React.useEffect(() => {
     let cancelled = false;
-    api
-      .listBills({ status: "all", sort: "dueDate", order: "desc" })
-      .then((res) => {
-        if (!cancelled) setInvoices(res.bills);
+    Promise.all([
+      api.listBills({ status: "all", sort: "dueDate", order: "desc" }),
+      api.summary(),
+    ])
+      .then(([billsRes, summaryRes]) => {
+        if (!cancelled) {
+          setInvoices(billsRes.bills);
+          setSummary(summaryRes);
+        }
       })
       .catch(() => {
-        // Keep empty list if API is temporarily unreachable.
+        // Leave charts empty if API is temporarily unreachable.
       });
     return () => {
       cancelled = true;
@@ -68,20 +86,18 @@ function ReportsInner({ orgId }: { orgId: number }) {
   const invoicePaid = invoices
     .filter((b) => b.status === "paid")
     .reduce((s, b) => s + b.amount, 0);
-  const invoiceOverdueCount = invoices.filter(
-    (b) => b.status === "overdue",
-  ).length;
-
+  const invoiceOverdue = invoices
+    .filter((b) => b.status === "overdue")
+    .reduce((s, b) => s + b.amount, 0);
   const quotationTotal = quotations.reduce(
     (s, q) => s + calculateQuotationTotals(q).grandTotal,
     0,
   );
   const activeCustomers = customers.filter((c) => c.status === "Active").length;
   const stockValue = stocks.reduce((s, i) => s + getStockValue(i), 0);
-  const lowStockCount = stocks.filter(
-    (i) => getStockStatus(i) !== "In stock",
-  ).length;
-
+  const inStockCount = stocks.filter((i) => getStockStatus(i) === "In stock").length;
+  const lowStockCount = stocks.filter((i) => getStockStatus(i) === "Low stock").length;
+  const outStockCount = stocks.filter((i) => getStockStatus(i) === "Out of stock").length;
   const cashIn = pettyCash
     .filter((e) => e.type === "Cash In")
     .reduce((s, e) => s + getPettyCashAmount(e), 0);
@@ -90,215 +106,155 @@ function ReportsInner({ orgId }: { orgId: number }) {
     .reduce((s, e) => s + getPettyCashAmount(e), 0);
   const cashBalance = cashIn - cashOut;
 
-  const summaryRows = [
+  const monthlyData = React.useMemo(() => {
+    if (summary?.monthly && summary.monthly.length > 0) {
+      return summary.monthly.map((m) => ({
+        month: m.label,
+        Total: Number(m.total.toFixed(2)),
+        Paid: Number(m.paid.toFixed(2)),
+        Unpaid: Number(m.unpaid.toFixed(2)),
+      }));
+    }
+    const grouped = new Map<string, { Total: number; Paid: number; Unpaid: number }>();
+    for (const bill of invoices) {
+      const key = bill.dueDate.slice(0, 7);
+      const curr = grouped.get(key) ?? { Total: 0, Paid: 0, Unpaid: 0 };
+      curr.Total += bill.amount;
+      if (bill.status === "paid") curr.Paid += bill.amount;
+      else curr.Unpaid += bill.amount;
+      grouped.set(key, curr);
+    }
+    return [...grouped.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .slice(-6)
+      .map(([month, v]) => ({
+        month,
+        Total: Number(v.Total.toFixed(2)),
+        Paid: Number(v.Paid.toFixed(2)),
+        Unpaid: Number(v.Unpaid.toFixed(2)),
+      }));
+  }, [summary, invoices]);
+
+  const categoryData = React.useMemo(() => {
+    const map = new Map<string, number>();
+    for (const bill of invoices) {
+      map.set(bill.category, (map.get(bill.category) ?? 0) + bill.amount);
+    }
+    return [...map.entries()]
+      .map(([name, value]) => ({ name, value: Number(value.toFixed(2)) }))
+      .sort((a, b) => b.value - a.value);
+  }, [invoices]);
+
+  const valueComparisonData = React.useMemo(
+    () => [
+      { name: "Invoices", amount: Number(invoiceTotal.toFixed(2)) },
+      { name: "Quotations", amount: Number(quotationTotal.toFixed(2)) },
+      { name: "Inventory", amount: Number(stockValue.toFixed(2)) },
+      { name: "Cash In", amount: Number(cashIn.toFixed(2)) },
+      { name: "Cash Out", amount: Number(cashOut.toFixed(2)) },
+    ],
+    [invoiceTotal, quotationTotal, stockValue, cashIn, cashOut],
+  );
+
+  const stockChartData = React.useMemo(
+    () => [
+      { status: "In stock", count: inStockCount, fill: "#167a55" },
+      { status: "Low stock", count: lowStockCount, fill: "#b7791f" },
+      { status: "Out of stock", count: outStockCount, fill: "#c2416b" },
+    ],
+    [inStockCount, lowStockCount, outStockCount],
+  );
+
+  const cashFlowData = React.useMemo(() => {
+    const sorted = [...pettyCash].sort((a, b) => a.date.localeCompare(b.date));
+    return sorted.reduce<
+      { date: string; Inflow: number; Outflow: number; Balance: number }[]
+    >((acc, e) => {
+      const amt = getPettyCashAmount(e);
+      const prev = acc.length > 0 ? acc[acc.length - 1].Balance : 0;
+      const balance = prev + (e.type === "Cash In" ? amt : -amt);
+      acc.push({
+        date: e.date.slice(5),
+        Inflow: e.type === "Cash In" ? amt : 0,
+        Outflow: e.type === "Cash Out" ? amt : 0,
+        Balance: Number(balance.toFixed(2)),
+      });
+      return acc;
+    }, []);
+  }, [pettyCash]);
+
+  const collectionRate = invoiceTotal > 0 ? Math.round((invoicePaid / invoiceTotal) * 100) : 0;
+  const activeCustomerRate =
+    customers.length > 0 ? Math.round((activeCustomers / customers.length) * 100) : 0;
+  const stockHealthRate =
+    stocks.length > 0 ? Math.round((inStockCount / stocks.length) * 100) : 0;
+  const cashRetentionRate =
+    cashIn > 0 ? Math.max(0, Math.min(100, Math.round((cashBalance / cashIn) * 100))) : 0;
+
+  const improvementMetrics = [
     {
-      module: "Invoices",
-      href: "/invoices",
-      records: invoices.length,
-      value: invoiceTotal,
-      detail: `${formatMoney(invoicePaid)} paid · ${invoiceOverdueCount} overdue`,
-      exportCsv: () => {
-        downloadCsv(
-          "invoices-report.csv",
-          ["Title", "Vendor", "Category", "Due Date", "Amount", "Status"],
-          invoices.map((b) => [
-            b.title,
-            b.vendor,
-            b.category,
-            b.dueDate,
-            b.amount.toFixed(2),
-            statusLabel(b.status),
-          ]),
-        );
-        notify("Exported invoices report");
-      },
+      label: "Invoice settlement rate",
+      percent: collectionRate,
+      detail: `${formatMoney(invoicePaid)} of ${formatMoney(invoiceTotal)} collected`,
+      status: collectionRate >= 80 ? "Strong" : collectionRate >= 50 ? "Steady" : "Needs attention",
+      healthy: collectionRate >= 80,
+      href: "/reports/view?module=invoices",
     },
     {
-      module: "Quotations",
-      href: "/quotations",
-      records: quotations.length,
-      value: quotationTotal,
-      detail: `${quotations.filter((q) => Number(q.gstPercentage) > 0).length} with GST`,
-      exportCsv: () => {
-        downloadCsv(
-          "quotations-report.csv",
-          ["Quotation No.", "Date", "Customer", "Project", "Grand Total"],
-          quotations.map((q) => [
-            q.quotationNumber,
-            q.quotationDate,
-            q.customerName,
-            q.projectName,
-            calculateQuotationTotals(q).grandTotal.toFixed(2),
-          ]),
-        );
-        notify("Exported quotations report");
-      },
+      label: "Customer retention",
+      percent: activeCustomerRate,
+      detail: `${activeCustomers} of ${customers.length} customers active`,
+      status: activeCustomerRate >= 75 ? "Strong" : activeCustomerRate >= 50 ? "Steady" : "Follow up",
+      healthy: activeCustomerRate >= 75,
+      href: "/reports/view?module=customers",
     },
     {
-      module: "Customers",
-      href: "/customers",
-      records: customers.length,
-      value: null,
-      detail: `${activeCustomers} active · ${customers.length - activeCustomers} inactive`,
-      exportCsv: () => {
-        downloadCsv(
-          "customers-report.csv",
-          ["Customer", "Contact", "Phone", "Email", "GST Number", "City", "Status"],
-          customers.map((c) => [
-            c.customerName,
-            c.contactPerson,
-            c.phone,
-            c.email,
-            c.gstNumber,
-            c.city,
-            c.status,
-          ]),
-        );
-        notify("Exported customers report");
-      },
+      label: "Stock availability",
+      percent: stockHealthRate,
+      detail: `${inStockCount} healthy · ${lowStockCount} low · ${outStockCount} out`,
+      status: stockHealthRate >= 75 ? "Healthy" : "Restock needed",
+      healthy: stockHealthRate >= 75,
+      href: "/reports/view?module=stocks",
     },
     {
-      module: "Stocks",
-      href: "/stocks",
-      records: stocks.length,
-      value: stockValue,
-      detail: `${lowStockCount} low / out of stock`,
-      exportCsv: () => {
-        downloadCsv(
-          "stocks-report.csv",
-          ["Item", "SKU", "Category", "Qty", "Unit", "Purchase Rate", "Value", "Status"],
-          stocks.map((i) => [
-            i.itemName,
-            i.sku,
-            i.category,
-            i.quantity,
-            i.unit,
-            i.purchaseRate,
-            getStockValue(i).toFixed(2),
-            getStockStatus(i),
-          ]),
-        );
-        notify("Exported stocks report");
-      },
-    },
-    {
-      module: "Petty Cash",
-      href: "/petty-cash",
-      records: pettyCash.length,
-      value: cashBalance,
-      detail: `In ${formatMoney(cashIn)} · Out ${formatMoney(cashOut)}`,
-      exportCsv: () => {
-        downloadCsv(
-          "petty-cash-report.csv",
-          ["Voucher No.", "Date", "Type", "Description", "Party", "Mode", "Amount"],
-          pettyCash.map((e) => [
-            e.voucherNumber,
-            e.date,
-            e.type,
-            e.description,
-            e.party,
-            e.paymentMode,
-            e.amount,
-          ]),
-        );
-        notify("Exported petty cash report");
-      },
+      label: "Petty cash reserve",
+      percent: cashRetentionRate,
+      detail: `${formatMoney(cashBalance)} remaining from ${formatMoney(cashIn)}`,
+      status: cashRetentionRate >= 50 ? "Healthy" : "Low reserve",
+      healthy: cashRetentionRate >= 50,
+      href: "/reports/view?module=petty-cash",
     },
   ];
 
-  const filteredRows = summaryRows.filter((row) => {
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      row.module.toLowerCase().includes(q) ||
-      row.detail.toLowerCase().includes(q)
+  function exportAllCsv() {
+    downloadTableCsv(
+      "business-analytics-summary.csv",
+      ["Metric", "Value", "Status / Notes"],
+      [
+        ["Invoices Total", invoiceTotal.toFixed(2), `${collectionRate}% paid`],
+        ["Invoices Overdue", invoiceOverdue.toFixed(2), `${invoices.filter((b) => b.status === "overdue").length} overdue`],
+        ["Quotations Value", quotationTotal.toFixed(2), `${quotations.length} quotations`],
+        ["Active Customers", String(activeCustomers), `${activeCustomerRate}% active`],
+        ["Inventory Value", stockValue.toFixed(2), `${stockHealthRate}% in stock`],
+        ["Petty Cash Balance", cashBalance.toFixed(2), `In ${cashIn.toFixed(2)} / Out ${cashOut.toFixed(2)}`],
+      ],
     );
-  });
-
-  const selectedRows = filteredRows.filter((row) =>
-    selectedModules.has(row.module),
-  );
-  const allSelected =
-    filteredRows.length > 0 && selectedRows.length === filteredRows.length;
-  const someSelected = selectedRows.length > 0 && !allSelected;
-
-  function toggleAll(checked: boolean) {
-    setSelectedModules(
-      checked ? new Set(filteredRows.map((row) => row.module)) : new Set(),
-    );
-  }
-
-  function toggleRow(moduleName: string, checked: boolean) {
-    setSelectedModules((prev) => {
-      const next = new Set(prev);
-      if (checked) next.add(moduleName);
-      else next.delete(moduleName);
-      return next;
-    });
-  }
-
-  function exportSelectedSummary() {
-    downloadCsv(
-      "workspace-summary-selected.csv",
-      ["Module", "Records", "Value (INR)", "Details"],
-      selectedRows.map((row) => [
-        row.module,
-        String(row.records),
-        row.value !== null ? row.value.toFixed(2) : "",
-        row.detail,
-      ]),
-    );
-    notify(
-      `Exported ${selectedRows.length} report${selectedRows.length === 1 ? "" : "s"}`,
-    );
-  }
-
-  function exportAllSummary() {
-    downloadCsv(
-      "workspace-summary-report.csv",
-      ["Module", "Records", "Value (INR)", "Details"],
-      summaryRows.map((row) => [
-        row.module,
-        String(row.records),
-        row.value !== null ? row.value.toFixed(2) : "",
-        row.detail,
-      ]),
-    );
-    notify("Exported workspace summary");
+    notify("Exported analytics summary CSV");
   }
 
   return (
-    <div className="page">
-      <header className="no-print mb-6 grid grid-cols-1 items-center gap-4 lg:grid-cols-[1fr_minmax(260px,360px)_1fr]">
-        <div>
-          <p className="eyebrow">Analytics</p>
+    <div className="page flex min-h-[calc(100svh-5.5rem)] w-full min-w-0 flex-1 flex-col gap-5">
+      <header className="no-print flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <TrendingUpIcon className="size-5 text-primary" aria-hidden="true" />
           <h1
-            className="text-[clamp(34px,4vw,44px)] leading-[1.05] font-normal tracking-[-0.01em]"
+            className="text-[clamp(28px,3.6vw,40px)] leading-none font-normal tracking-[-0.01em]"
             style={{ fontFamily: "var(--font-display)" }}
           >
             Reports
           </h1>
-          <p className="page-sub">
-            Live summaries and downloadable CSV exports across every module.
-          </p>
         </div>
-
-        <div className="relative mx-auto w-full max-w-sm">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <Input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search reports…"
-            aria-label="Search reports"
-            className="h-9 bg-card pl-8 text-sm"
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
             variant="outline"
@@ -308,131 +264,251 @@ function ReportsInner({ orgId }: { orgId: number }) {
             <Printer className="size-3.5" aria-hidden="true" />
             Print
           </Button>
-          <Button type="button" size="sm" onClick={exportAllSummary}>
+          <Button type="button" size="sm" onClick={exportAllCsv}>
             <Download className="size-3.5" aria-hidden="true" />
-            Export summary
+            Export CSV
           </Button>
         </div>
       </header>
 
-      <Stats07
-        ariaLabel="Report statistics"
-        items={[
-          {
-            name: "Invoices total",
-            percent: invoiceTotal > 0 ? (invoicePaid / invoiceTotal) * 100 : 0,
-            value: formatMoney(invoiceTotal),
-            detail: `${invoices.length} invoices`,
-            fill: "var(--chart-1)",
-          },
-          {
-            name: "Quotations value",
-            percent: quotationTotal > 0 ? 100 : 0,
-            value: formatMoney(quotationTotal),
-            detail: `${quotations.length} quotations`,
-            fill: "var(--chart-2)",
-          },
-          {
-            name: "Inventory value",
-            percent: stockValue > 0 ? 100 : 0,
-            value: formatMoney(stockValue),
-            detail: `${stocks.length} stock items`,
-            fill: "var(--chart-3)",
-          },
-          {
-            name: "Petty cash",
-            percent: cashIn > 0 ? Math.max(0, (cashBalance / cashIn) * 100) : 0,
-            value: formatMoney(cashBalance),
-            detail: `${pettyCash.length} entries`,
-            fill: "var(--chart-4)",
-          },
-        ]}
-      />
+      {/* Performance & Improvement Status */}
+      <section
+        className="grid w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
+        aria-label="Business performance status"
+      >
+        {improvementMetrics.map((metric) => (
+          <Link
+            key={metric.label}
+            href={metric.href}
+            className="group flex min-w-0 flex-col justify-between rounded-lg border border-border bg-card p-4 shadow-[var(--shadow-card)] transition-colors hover:border-[#c3bca8]"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <span className="text-xs font-medium text-muted-foreground">
+                {metric.label}
+              </span>
+              <Badge
+                variant={metric.healthy ? "default" : "secondary"}
+                className="shrink-0 gap-1 text-[10.5px]"
+              >
+                {metric.healthy ? (
+                  <CheckCircle2Icon className="size-3" aria-hidden="true" />
+                ) : (
+                  <AlertTriangleIcon className="size-3" aria-hidden="true" />
+                )}
+                {metric.status}
+              </Badge>
+            </div>
 
-      <div className="flex flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card shadow-[var(--shadow-card)]">
-        <TableBulkBar
-          count={selectedRows.length}
-          onClear={() => setSelectedModules(new Set())}
-          onExport={exportSelectedSummary}
-          exportLabel="Export selected CSV"
-        />
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-border bg-muted/40 text-left text-xs uppercase tracking-[0.05em] text-muted-foreground">
-                <th className="no-print w-10 py-3 pl-4">
-                  <Checkbox
-                    checked={
-                      allSelected
-                        ? true
-                        : someSelected
-                          ? "indeterminate"
-                          : false
-                    }
-                    onCheckedChange={(checked) => toggleAll(checked === true)}
-                    aria-label="Select all report rows"
-                  />
-                </th>
-                <th className="px-4 py-3 font-medium">Module</th>
-                <th className="px-4 py-3 text-right font-medium">Records</th>
-                <th className="px-4 py-3 text-right font-medium">Total / Balance</th>
-                <th className="px-4 py-3 font-medium">Breakdown</th>
-                <th className="no-print px-4 py-3 text-right font-medium">
-                  Export
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredRows.map((row) => (
-                <tr
-                  key={row.module}
-                  data-state={
-                    selectedModules.has(row.module) ? "selected" : undefined
-                  }
-                  className="border-b border-border last:border-b-0 hover:bg-muted/20 data-[state=selected]:bg-muted/35"
-                >
-                  <td className="no-print w-10 py-3.5 pl-4">
-                    <Checkbox
-                      checked={selectedModules.has(row.module)}
-                      onCheckedChange={(checked) =>
-                        toggleRow(row.module, checked === true)
-                      }
-                      aria-label={`Select ${row.module}`}
+            <div className="mt-3 flex items-baseline justify-between gap-2">
+              <span className="text-2xl font-semibold tracking-tight text-foreground tabular-nums">
+                {metric.percent}%
+              </span>
+              <ArrowUpRightIcon
+                className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-primary"
+                aria-hidden="true"
+              />
+            </div>
+
+            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-muted">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  metric.healthy ? "bg-primary" : "bg-amber-600"
+                }`}
+                style={{ width: `${metric.percent}%` }}
+              />
+            </div>
+
+            <p className="mt-2 truncate text-xs text-muted-foreground">
+              {metric.detail}
+            </p>
+          </Link>
+        ))}
+      </section>
+
+      {/* Main Charts Row */}
+      <div className="grid w-full min-w-0 grid-cols-1 gap-5 xl:grid-cols-2">
+        <section className="flex min-w-0 flex-col rounded-lg border border-border bg-card p-5 shadow-[var(--shadow-card)]">
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-foreground">
+                Monthly Billing Trend
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Total, paid, and unpaid invoice amounts over the last 6 months
+              </p>
+            </div>
+          </div>
+          <div className="h-[280px] w-full min-w-0">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={monthlyData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                <XAxis dataKey="month" tick={{ fontSize: 12 }} />
+                <YAxis
+                  tickFormatter={(v) => formatMoneyCompact(Number(v))}
+                  tick={{ fontSize: 11 }}
+                  width={60}
+                />
+                <Tooltip formatter={moneyTooltip} />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <Area
+                  type="monotone"
+                  dataKey="Paid"
+                  stroke="#167a55"
+                  fill="#167a55"
+                  fillOpacity={0.18}
+                  strokeWidth={2}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="Unpaid"
+                  stroke="#d1653f"
+                  fill="#d1653f"
+                  fillOpacity={0.14}
+                  strokeWidth={2}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+
+        <section className="flex min-w-0 flex-col rounded-lg border border-border bg-card p-5 shadow-[var(--shadow-card)]">
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-foreground">
+                Financial Value by Module
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Side-by-side comparison across invoices, quotations, inventory, and cash
+              </p>
+            </div>
+          </div>
+          <div className="h-[280px] w-full min-w-0">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={valueComparisonData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                <XAxis dataKey="name" tick={{ fontSize: 12 }} />
+                <YAxis
+                  tickFormatter={(v) => formatMoneyCompact(Number(v))}
+                  tick={{ fontSize: 11 }}
+                  width={60}
+                />
+                <Tooltip formatter={moneyTooltip} />
+                <Bar dataKey="amount" name="Amount" radius={[6, 6, 0, 0]}>
+                  {valueComparisonData.map((entry, idx) => (
+                    <Cell
+                      key={entry.name}
+                      fill={CHART_COLORS[idx % CHART_COLORS.length]}
                     />
-                  </td>
-                  <td className="px-4 py-3.5 font-medium text-foreground">
-                    <Link
-                      href={row.href}
-                      className="hover:text-primary hover:underline"
-                    >
-                      {row.module}
-                    </Link>
-                  </td>
-                  <td className="px-4 py-3.5 text-right tabular-nums text-foreground">
-                    {row.records}
-                  </td>
-                  <td className="px-4 py-3.5 text-right font-medium tabular-nums text-foreground">
-                    {row.value !== null ? formatMoney(row.value) : "—"}
-                  </td>
-                  <td className="px-4 py-3.5 text-muted-foreground">
-                    {row.detail}
-                  </td>
-                  <td className="no-print px-4 py-3.5 text-right">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      onClick={row.exportCsv}
-                    >
-                      <Download className="size-3" aria-hidden="true" />
-                      CSV
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+      </div>
+
+      {/* Secondary Charts Row */}
+      <div className="grid w-full min-w-0 flex-1 grid-cols-1 gap-5 lg:grid-cols-3">
+        <section className="flex min-w-0 flex-col rounded-lg border border-border bg-card p-5 shadow-[var(--shadow-card)]">
+          <h2 className="text-sm font-semibold text-foreground">
+            Invoices by Category
+          </h2>
+          <p className="mb-3 text-xs text-muted-foreground">
+            Distribution of billed value across categories
+          </p>
+          <div className="h-[250px] w-full min-w-0">
+            {categoryData.length === 0 ? (
+              <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
+                No invoice category data yet
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={categoryData}
+                    dataKey="value"
+                    nameKey="name"
+                    cx="50%"
+                    cy="48%"
+                    innerRadius={52}
+                    outerRadius={82}
+                    paddingAngle={2}
+                  >
+                    {categoryData.map((entry, idx) => (
+                      <Cell
+                        key={entry.name}
+                        fill={CHART_COLORS[idx % CHART_COLORS.length]}
+                      />
+                    ))}
+                  </Pie>
+                  <Tooltip formatter={moneyTooltip} />
+                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+        </section>
+
+        <section className="flex min-w-0 flex-col rounded-lg border border-border bg-card p-5 shadow-[var(--shadow-card)]">
+          <h2 className="text-sm font-semibold text-foreground">
+            Inventory Stock Health
+          </h2>
+          <p className="mb-3 text-xs text-muted-foreground">
+            Item counts by stock availability status
+          </p>
+          <div className="h-[250px] w-full min-w-0">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={stockChartData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                <XAxis dataKey="status" tick={{ fontSize: 12 }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11 }} width={36} />
+                <Tooltip />
+                <Bar dataKey="count" name="Items" radius={[6, 6, 0, 0]}>
+                  {stockChartData.map((item) => (
+                    <Cell key={item.status} fill={item.fill} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+
+        <section className="flex min-w-0 flex-col rounded-lg border border-border bg-card p-5 shadow-[var(--shadow-card)]">
+          <h2 className="text-sm font-semibold text-foreground">
+            Petty Cash Balance Trend
+          </h2>
+          <p className="mb-3 text-xs text-muted-foreground">
+            Running cash balance across recorded vouchers
+          </p>
+          <div className="h-[250px] w-full min-w-0">
+            {cashFlowData.length === 0 ? (
+              <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
+                No petty cash entries yet
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={cashFlowData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                  <XAxis dataKey="date" tick={{ fontSize: 11 }} />
+                  <YAxis
+                    tickFormatter={(v) => formatMoneyCompact(Number(v))}
+                    tick={{ fontSize: 11 }}
+                    width={54}
+                  />
+                  <Tooltip formatter={moneyTooltip} />
+                  <Area
+                    type="monotone"
+                    dataKey="Balance"
+                    stroke="#0f8a8a"
+                    fill="#0f8a8a"
+                    fillOpacity={0.18}
+                    strokeWidth={2}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+        </section>
       </div>
     </div>
   );
@@ -442,5 +518,5 @@ export default function ReportsPage() {
   const { auth } = useAuth();
   const orgId = auth?.activeOrgId ?? auth?.organizations[0]?.id ?? 0;
   if (!auth || !orgId) return null;
-  return <ReportsInner key={orgId} orgId={orgId} />;
+  return <ReportsChartsInner key={orgId} orgId={orgId} />;
 }

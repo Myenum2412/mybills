@@ -99,8 +99,8 @@ function WhatsAppAutoSendPanel({ orgId }: { orgId: number }) {
           </h3>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
             When enabled, newly created invoices are sent automatically through
-            your linked WhatsApp session. Set a default recipient below, or
-            enter a customer&apos;s number per invoice.
+            your linked WhatsApp session. Set a default recipient below, or pick
+            a customer with a phone number when creating an invoice.
           </p>
         </div>
         <label className="inline-flex cursor-pointer items-center gap-2.5 text-sm font-medium text-foreground">

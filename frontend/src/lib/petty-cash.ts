@@ -96,3 +96,120 @@ export function savePettyCashEntries(
 ): void {
   window.localStorage.setItem(storageKey(orgId), JSON.stringify(list));
 }
+
+export type OpeningBalanceMap = Record<string, number>;
+
+function openingBalanceKey(orgId: number): string {
+  return `mybills.petty_cash_opening.${orgId}`;
+}
+
+export function loadOpeningBalances(orgId: number): OpeningBalanceMap {
+  if (typeof window === "undefined" || !orgId) return {};
+  try {
+    const raw = window.localStorage.getItem(openingBalanceKey(orgId));
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const result: OpeningBalanceMap = {};
+    for (const [month, val] of Object.entries(parsed)) {
+      if (typeof val === "number" && Number.isFinite(val)) {
+        result[month] = val;
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+export function saveOpeningBalance(
+  orgId: number,
+  month: string,
+  amount: number,
+): OpeningBalanceMap {
+  const current = loadOpeningBalances(orgId);
+  const next: OpeningBalanceMap = {
+    ...current,
+    [month]: Number(amount.toFixed(2)),
+  };
+  if (typeof window !== "undefined" && orgId) {
+    window.localStorage.setItem(openingBalanceKey(orgId), JSON.stringify(next));
+  }
+  return next;
+}
+
+export interface MonthCashSummary {
+  month: string;
+  openingBalance: number;
+  openingSource: "manual" | "carried" | "none";
+  cashIn: number;
+  cashOut: number;
+  closingBalance: number;
+  entries: PettyCashEntry[];
+}
+
+export function computeMonthCashSummary(
+  allEntries: PettyCashEntry[],
+  openingBalances: OpeningBalanceMap,
+  targetMonth: string,
+): MonthCashSummary {
+  const monthsSet = new Set<string>([
+    ...Object.keys(openingBalances),
+    ...allEntries
+      .map((e) => e.date.slice(0, 7))
+      .filter((m) => /^\d{4}-\d{2}$/.test(m)),
+  ]);
+  const priorMonths = [...monthsSet]
+    .filter((m) => m < targetMonth)
+    .sort((a, b) => a.localeCompare(b));
+
+  let runningClosing = 0;
+  let hasPriorData = false;
+
+  for (const m of priorMonths) {
+    const explicit = Object.prototype.hasOwnProperty.call(openingBalances, m);
+    const start = explicit ? openingBalances[m] : runningClosing;
+    const monthRows = allEntries.filter((e) => e.date.slice(0, 7) === m);
+    const mIn = monthRows
+      .filter((e) => e.type === "Cash In")
+      .reduce((s, e) => s + getPettyCashAmount(e), 0);
+    const mOut = monthRows
+      .filter((e) => e.type === "Cash Out")
+      .reduce((s, e) => s + getPettyCashAmount(e), 0);
+    runningClosing = start + mIn - mOut;
+    hasPriorData = true;
+  }
+
+  const hasExplicit = Object.prototype.hasOwnProperty.call(
+    openingBalances,
+    targetMonth,
+  );
+  const openingBalance = hasExplicit
+    ? openingBalances[targetMonth]
+    : hasPriorData
+      ? runningClosing
+      : 0;
+  const openingSource: MonthCashSummary["openingSource"] = hasExplicit
+    ? "manual"
+    : hasPriorData
+      ? "carried"
+      : "none";
+
+  const entries = allEntries.filter((e) => e.date.slice(0, 7) === targetMonth);
+  const cashIn = entries
+    .filter((e) => e.type === "Cash In")
+    .reduce((s, e) => s + getPettyCashAmount(e), 0);
+  const cashOut = entries
+    .filter((e) => e.type === "Cash Out")
+    .reduce((s, e) => s + getPettyCashAmount(e), 0);
+  const closingBalance = openingBalance + cashIn - cashOut;
+
+  return {
+    month: targetMonth,
+    openingBalance,
+    openingSource,
+    cashIn,
+    cashOut,
+    closingBalance,
+    entries,
+  };
+}

@@ -2,12 +2,18 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Pencil, Plus, Search, Trash2, UsersIcon } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Eye, Pencil, Plus, Search, Trash2, UsersIcon } from "lucide-react";
 
 import { useApp } from "@/components/AppProvider";
 import { useAuth } from "@/components/AuthProvider";
-import { downloadTableCsv, TableBulkBar } from "@/components/TableBulkBar";
+import {
+  downloadTableCsv,
+  isInteractiveRowClick,
+  TableBulkBar,
+} from "@/components/TableBulkBar";
 import Stats07 from "@/components/stats-07";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -17,8 +23,10 @@ import {
   saveCustomers,
   type CustomerData,
 } from "@/lib/customers";
+import { initials } from "@/lib/format";
 
 function CustomersListInner({ orgId }: { orgId: number }) {
+  const router = useRouter();
   const { notify } = useApp();
   const [customers, setCustomers] = React.useState<CustomerData[]>(() =>
     loadCustomers(orgId),
@@ -245,6 +253,7 @@ function CustomersListInner({ orgId }: { orgId: number }) {
                         aria-label="Select all customers"
                       />
                     </th>
+                    <th className="w-16 px-3 py-3 font-medium">Avatar</th>
                     <th className="px-4 py-3 font-medium">Customer</th>
                   <th className="px-4 py-3 font-medium">Contact</th>
                   <th className="px-4 py-3 font-medium">GST Number</th>
@@ -258,9 +267,18 @@ function CustomersListInner({ orgId }: { orgId: number }) {
                   <tr
                     key={customer.id}
                     data-state={selectedIds.has(customer.id) ? "selected" : undefined}
-                    className="border-b border-border last:border-b-0 hover:bg-muted/20 data-[state=selected]:bg-muted/35"
+                    onClick={(event) => {
+                      if (isInteractiveRowClick(event.target)) return;
+                      router.push(
+                        `/customers/view?id=${encodeURIComponent(customer.id)}`,
+                      );
+                    }}
+                    className="cursor-pointer border-b border-border last:border-b-0 hover:bg-muted/20 data-[state=selected]:bg-muted/35"
                   >
-                    <td className="w-10 py-3 pl-4">
+                    <td
+                      className="w-10 py-3 pl-4"
+                      onClick={(event) => event.stopPropagation()}
+                    >
                       <Checkbox
                         checked={selectedIds.has(customer.id)}
                         onCheckedChange={(checked) =>
@@ -269,10 +287,27 @@ function CustomersListInner({ orgId }: { orgId: number }) {
                         aria-label={`Select ${customer.customerName}`}
                       />
                     </td>
+                    <td className="w-16 px-3 py-3">
+                      <Avatar className="size-9 shrink-0 border border-border after:hidden">
+                        {customer.avatarDataUrl ? (
+                          <AvatarImage
+                            src={customer.avatarDataUrl}
+                            alt={customer.customerName}
+                            className="object-cover"
+                          />
+                        ) : null}
+                        <AvatarFallback className="bg-[var(--surface-2)] text-xs font-semibold text-foreground">
+                          {initials(customer.customerName || "CU")}
+                        </AvatarFallback>
+                      </Avatar>
+                    </td>
                     <td className="px-4 py-3">
-                      <div className="font-medium text-foreground">
+                      <Link
+                        href={`/customers/view?id=${encodeURIComponent(customer.id)}`}
+                        className="font-medium text-foreground hover:text-primary hover:underline"
+                      >
                         {customer.customerName}
-                      </div>
+                      </Link>
                       {customer.contactPerson && (
                         <div className="text-xs text-muted-foreground">
                           {customer.contactPerson}
@@ -302,6 +337,14 @@ function CustomersListInner({ orgId }: { orgId: number }) {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-1">
+                        <Link
+                          href={`/customers/view?id=${encodeURIComponent(customer.id)}`}
+                          aria-label={`View ${customer.customerName}`}
+                          className="icon-btn size-8"
+                          title="View"
+                        >
+                          <Eye className="size-4" aria-hidden="true" />
+                        </Link>
                         <Link
                           href={`/customers/new?id=${encodeURIComponent(customer.id)}`}
                           aria-label={`Edit ${customer.customerName}`}

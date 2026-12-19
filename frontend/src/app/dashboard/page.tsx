@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { useApp } from "@/components/AppProvider";
@@ -27,7 +28,7 @@ interface Loaded {
 }
 
 export default function DashboardPage() {
-  const { version, openNewBill } = useApp();
+  const { version } = useApp();
   const [month, setMonth] = useState(currentMonthParam);
   const [reloadKey, setReloadKey] = useState(0);
   const requestKey = `${month}|${version}|${reloadKey}`;
@@ -85,10 +86,10 @@ export default function DashboardPage() {
               <IconChevronRight width={17} height={17} />
             </button>
           </div>
-          <button type="button" className="btn btn-primary" onClick={openNewBill}>
+          <Link href="/invoices/new" className="btn btn-primary">
             <IconPlus width={17} height={17} />
             New bill
-          </button>
+          </Link>
         </div>
       </header>
 

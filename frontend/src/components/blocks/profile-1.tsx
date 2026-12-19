@@ -18,6 +18,7 @@ import {
 
 import { useApp } from "@/components/AppProvider";
 import { useAuth } from "@/components/AuthProvider";
+import { getDropdownOptions } from "@/lib/dropdown-options";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -78,22 +79,7 @@ const DAYS: { key: DayKey; label: string }[] = [
   { key: "sunday", label: "Sunday" },
 ];
 
-const BUSINESS_CATEGORIES = [
-  "Retail Store",
-  "Wholesale Supplier",
-  "Professional Services",
-  "Consulting",
-  "Technology & Software",
-  "Restaurant & Cafe",
-  "Healthcare & Clinic",
-  "Construction & Contracting",
-  "Real Estate",
-  "Manufacturing",
-  "Education & Training",
-  "Logistics & Transport",
-  "Hospitality",
-  "Other",
-];
+
 
 function storageKey(orgId: number): string {
   return `mybills.business_profile.${orgId}`;
@@ -200,6 +186,10 @@ function ProfileInner({
   }[];
 }) {
   const { notify } = useApp();
+  const businessCategoryOptions = React.useMemo(
+    () => getDropdownOptions(orgId, "businessCategories"),
+    [orgId],
+  );
   const [form, setForm] = React.useState<BusinessProfileData>(() =>
     loadProfile(orgId, orgName, userEmail),
   );
@@ -534,7 +524,7 @@ function ProfileInner({
                           }
                           className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                         >
-                          {BUSINESS_CATEGORIES.map((category) => (
+                          {businessCategoryOptions.map((category) => (
                             <option key={category} value={category}>
                               {category}
                             </option>

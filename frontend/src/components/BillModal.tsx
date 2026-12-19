@@ -12,12 +12,13 @@ import { useAuth } from "@/components/AuthProvider";
 import type { ToastTone } from "@/components/AppProvider";
 import { api, ApiError, getErrorMessage } from "@/lib/api";
 import { loadCustomers } from "@/lib/customers";
+import { getDropdownOptions } from "@/lib/dropdown-options";
 import { todayParam } from "@/lib/format";
-import { CATEGORIES, type Bill } from "@/lib/types";
+import { loadStockItems } from "@/lib/stocks";
+import { type Bill } from "@/lib/types";
 import {
   formatInvoiceWhatsAppMessage,
   loadWhatsAppSettings,
-  normalizeWhatsAppPhone,
 } from "@/lib/whatsapp-config";
 
 import { IconX } from "./Icons";
@@ -41,18 +42,32 @@ export default function BillModal({ bill, onClose, onSaved }: BillModalProps) {
     () => (bill ? [] : loadCustomers(orgId).filter((c) => c.customerName.trim())),
     [bill, orgId],
   );
+  const stockItems = useMemo(
+    () => (bill ? [] : loadStockItems(orgId).filter((s) => s.itemName.trim())),
+    [bill, orgId],
+  );
+  const categoryOptions = useMemo(
+    () => getDropdownOptions(orgId, "invoiceCategories"),
+    [orgId],
+  );
+
+  const [selectedStockId, setSelectedStockId] = useState("");
+  const [selectedCustomerId, setSelectedCustomerId] = useState("");
 
   const [title, setTitle] = useState(bill?.title ?? "");
   const [vendor, setVendor] = useState(bill?.vendor ?? "");
   const [amount, setAmount] = useState(bill ? String(bill.amount) : "");
   const [category, setCategory] = useState(bill?.category ?? "Utilities");
+  const mergedCategoryOptions = useMemo(() => {
+    const trimmed = category.trim();
+    if (trimmed && !categoryOptions.includes(trimmed)) {
+      return [trimmed, ...categoryOptions];
+    }
+    return categoryOptions;
+  }, [category, categoryOptions]);
   const [dueDate, setDueDate] = useState(bill?.dueDate ?? todayParam());
   const [notes, setNotes] = useState(bill?.notes ?? "");
   const [paid, setPaid] = useState(bill ? bill.status === "paid" : false);
-  const [whatsappPhone, setWhatsappPhone] = useState(
-    initialWaSettings.defaultPhone,
-  );
-  const [phoneTouched, setPhoneTouched] = useState(false);
   const [autoSendWhatsApp, setAutoSendWhatsApp] = useState(
     initialWaSettings.autoSendOnCreate,
   );
@@ -86,12 +101,6 @@ export default function BillModal({ bill, onClose, onSaved }: BillModalProps) {
       nextErrors.amount = "Enter an amount greater than 0";
     }
     if (!dueDate) nextErrors.dueDate = "Pick a due date";
-    if (!bill && autoSendWhatsApp && whatsappPhone.trim()) {
-      if (!normalizeWhatsAppPhone(whatsappPhone)) {
-        nextErrors.whatsappPhone =
-          "Enter a valid WhatsApp number (10 digits or with country code)";
-      }
-    }
 
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
@@ -119,14 +128,24 @@ export default function BillModal({ bill, onClose, onSaved }: BillModalProps) {
         onSaved("Bill updated");
       } else {
         const created = await api.createBill(payload);
-        if (autoSendWhatsApp && whatsappPhone.trim()) {
+        const selectedCustomer = customers.find((c) => c.id === selectedCustomerId);
+        const vendorMatch = customers.find(
+          (c) =>
+            c.customerName.trim().toLowerCase() === vendor.trim().toLowerCase(),
+        );
+        const targetWhatsAppPhone =
+          selectedCustomer?.phone.trim() ||
+          vendorMatch?.phone.trim() ||
+          initialWaSettings.defaultPhone.trim();
+
+        if (autoSendWhatsApp && targetWhatsAppPhone) {
           try {
             const res = await fetch("/api/whatsapp/send", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               credentials: "same-origin",
               body: JSON.stringify({
-                phone: whatsappPhone.trim(),
+                phone: targetWhatsAppPhone,
                 message: formatInvoiceWhatsAppMessage(created, activeOrgName),
               }),
             });
@@ -148,7 +167,9 @@ export default function BillModal({ bill, onClose, onSaved }: BillModalProps) {
             );
           }
         } else if (autoSendWhatsApp) {
-          onSaved("Invoice added — enter a WhatsApp number to send automatically");
+          onSaved(
+            "Invoice added — select a customer with a phone or set a default WhatsApp number in Settings to auto-send",
+          );
         } else {
           onSaved("Bill added");
         }
@@ -204,6 +225,90 @@ export default function BillModal({ bill, onClose, onSaved }: BillModalProps) {
             </div>
           )}
 
+          {!bill && (stockItems.length > 0 || customers.length > 0) && (
+            <div className="field-row">
+              {stockItems.length > 0 && (
+                <div className="field">
+                  <label htmlFor="bill-stock-pick">
+                    Item from Stocks{" "}
+                    <span className="label-optional">auto-fill</span>
+                  </label>
+                  <select
+                    id="bill-stock-pick"
+                    value={selectedStockId}
+                    onChange={(event) => {
+                      const nextId = event.target.value;
+                      setSelectedStockId(nextId);
+                      const item = stockItems.find((s) => s.id === nextId);
+                      if (!item) return;
+                      setTitle(item.itemName);
+                      const rate =
+                        item.sellingRate.trim() || item.purchaseRate.trim();
+                      if (rate) setAmount(rate);
+                      if (item.category.trim()) setCategory(item.category.trim());
+                      if (!vendor.trim() && item.brand.trim()) {
+                        setVendor(item.brand.trim());
+                      }
+                      const detailParts = [
+                        item.sku ? `SKU: ${item.sku}` : "",
+                        item.unit ? `Unit: ${item.unit}` : "",
+                        item.gstPercentage ? `GST: ${item.gstPercentage}%` : "",
+                      ].filter(Boolean);
+                      if (detailParts.length > 0) {
+                        setNotes(detailParts.join(" · "));
+                      }
+                      setErrors((prev) => ({
+                        ...prev,
+                        title: "",
+                        amount: "",
+                      }));
+                    }}
+                  >
+                    <option value="">Select stock item…</option>
+                    {stockItems.map((item) => {
+                      const rate =
+                        item.sellingRate.trim() || item.purchaseRate.trim();
+                      return (
+                        <option key={item.id} value={item.id}>
+                          {item.itemName}
+                          {rate ? ` (₹${rate})` : ""}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              )}
+
+              {customers.length > 0 && (
+                <div className="field">
+                  <label htmlFor="bill-customer-pick">
+                    Customer{" "}
+                    <span className="label-optional">auto-fill</span>
+                  </label>
+                  <select
+                    id="bill-customer-pick"
+                    value={selectedCustomerId}
+                    onChange={(event) => {
+                      const nextId = event.target.value;
+                      setSelectedCustomerId(nextId);
+                      const cust = customers.find((c) => c.id === nextId);
+                      if (!cust) return;
+                      setVendor(cust.customerName);
+                    }}
+                  >
+                    <option value="">Select customer…</option>
+                    {customers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.customerName}
+                        {c.phone ? ` · ${c.phone}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="field field-full">
             <label htmlFor="bill-title">Title</label>
             <input
@@ -236,18 +341,7 @@ export default function BillModal({ bill, onClose, onSaved }: BillModalProps) {
                 placeholder="e.g. City Power"
                 value={vendor}
                 onChange={(event) => {
-                  const next = event.target.value;
-                  setVendor(next);
-                  if (!bill && !phoneTouched) {
-                    const match = customers.find(
-                      (c) =>
-                        c.customerName.trim().toLowerCase() ===
-                        next.trim().toLowerCase(),
-                    );
-                    if (match?.phone.trim()) {
-                      setWhatsappPhone(match.phone.trim());
-                    }
-                  }
+                  setVendor(event.target.value);
                 }}
                 maxLength={120}
                 aria-invalid={Boolean(errors.vendor)}
@@ -290,22 +384,19 @@ export default function BillModal({ bill, onClose, onSaved }: BillModalProps) {
           <div className="field-row">
             <div className="field">
               <label htmlFor="bill-category">Category</label>
-              <input
+              <select
                 id="bill-category"
                 name="category"
-                type="text"
-                list="bill-category-options"
-                placeholder="Other"
                 value={category}
                 onChange={(event) => setCategory(event.target.value)}
-                maxLength={60}
                 aria-invalid={Boolean(errors.category)}
-              />
-              <datalist id="bill-category-options">
-                {CATEGORIES.map((item) => (
-                  <option key={item} value={item} />
+              >
+                {mergedCategoryOptions.map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
                 ))}
-              </datalist>
+              </select>
               {errors.category && (
                 <p className="field-error">{errors.category}</p>
               )}
@@ -364,65 +455,22 @@ export default function BillModal({ bill, onClose, onSaved }: BillModalProps) {
           </label>
 
           {!bill && (
-            <>
-              <div className="field field-full">
-                <label htmlFor="bill-whatsapp-phone">
-                  WhatsApp number{" "}
-                  <span className="label-optional">for auto-send</span>
-                </label>
-                <input
-                  id="bill-whatsapp-phone"
-                  name="whatsappPhone"
-                  type="tel"
-                  inputMode="tel"
-                  list={customers.some((c) => c.phone.trim()) ? "bill-whatsapp-options" : undefined}
-                  placeholder="+91 98765 43210"
-                  value={whatsappPhone}
-                  onChange={(event) => {
-                    setPhoneTouched(true);
-                    setWhatsappPhone(event.target.value);
-                  }}
-                  maxLength={24}
-                  aria-invalid={Boolean(errors.whatsappPhone)}
-                  aria-describedby={
-                    errors.whatsappPhone ? "bill-whatsapp-error" : undefined
-                  }
-                />
-                {customers.some((c) => c.phone.trim()) && (
-                  <datalist id="bill-whatsapp-options">
-                    {customers
-                      .filter((c) => c.phone.trim())
-                      .map((c) => (
-                        <option key={c.id} value={c.phone.trim()}>
-                          {c.customerName}
-                        </option>
-                      ))}
-                  </datalist>
-                )}
-                {errors.whatsappPhone && (
-                  <p className="field-error" id="bill-whatsapp-error">
-                    {errors.whatsappPhone}
-                  </p>
-                )}
-              </div>
-
-              <label className="paid-toggle">
-                <input
-                  type="checkbox"
-                  checked={autoSendWhatsApp}
-                  onChange={(event) => setAutoSendWhatsApp(event.target.checked)}
-                />
-                <span className="switch" aria-hidden="true" />
-                <span className="paid-toggle-text">
-                  <strong>Send on WhatsApp automatically</strong>
-                  <small>
-                    {autoSendWhatsApp
-                      ? "Sends invoice details to the number above right after saving."
-                      : "Save invoice only without sending a WhatsApp message."}
-                  </small>
-                </span>
-              </label>
-            </>
+            <label className="paid-toggle">
+              <input
+                type="checkbox"
+                checked={autoSendWhatsApp}
+                onChange={(event) => setAutoSendWhatsApp(event.target.checked)}
+              />
+              <span className="switch" aria-hidden="true" />
+              <span className="paid-toggle-text">
+                <strong>Send on WhatsApp automatically</strong>
+                <small>
+                  {autoSendWhatsApp
+                    ? "Sends invoice details to the customer or default WhatsApp number right after saving."
+                    : "Save invoice only without sending a WhatsApp message."}
+                </small>
+              </span>
+            </label>
           )}
 
           <div className="modal-actions">

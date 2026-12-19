@@ -37,18 +37,26 @@ function AuthSplash({ message }: { message: string }) {
 }
 
 function sectionName(pathname: string): string {
+  if (pathname.startsWith("/invoices/new")) return "Add a bill";
+  if (pathname.startsWith("/invoices/")) return "Invoice details";
   if (pathname.startsWith("/invoices")) return "Invoice";
+  if (pathname.startsWith("/customers/view")) return "Customer details";
   if (pathname.startsWith("/customers/new")) return "Customer form";
   if (pathname.startsWith("/customers")) return "Customers";
+  if (pathname.startsWith("/quotations/view")) return "Quotation details";
   if (pathname.startsWith("/quotations/new")) return "Quotation form";
   if (pathname.startsWith("/quotations")) return "Quotations";
+  if (pathname.startsWith("/stocks/view")) return "Stock details";
   if (pathname.startsWith("/stocks/new")) return "Stock form";
   if (pathname.startsWith("/stocks")) return "Stocks";
+  if (pathname.startsWith("/petty-cash/view")) return "Voucher details";
   if (pathname.startsWith("/petty-cash/new")) return "Petty cash form";
   if (pathname.startsWith("/petty-cash")) return "Petty Cash";
+  if (pathname.startsWith("/reports/view")) return "Report details";
   if (pathname.startsWith("/reports")) return "Reports";
   if (pathname.startsWith("/settings")) return "Settings";
   if (pathname.startsWith("/profile")) return "Profile";
+  if (pathname.startsWith("/users/view")) return "User details";
   if (pathname.startsWith("/users")) return "Users";
   if (pathname.startsWith("/dashboard")) return "Dashboard";
   return "Workspace";

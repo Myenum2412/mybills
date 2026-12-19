@@ -2,11 +2,16 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Eye, FilePlus2, Pencil, Search, Trash2 } from "lucide-react";
 
 import { useApp } from "@/components/AppProvider";
 import { useAuth } from "@/components/AuthProvider";
-import { downloadTableCsv, TableBulkBar } from "@/components/TableBulkBar";
+import {
+  downloadTableCsv,
+  isInteractiveRowClick,
+  TableBulkBar,
+} from "@/components/TableBulkBar";
 import Stats07 from "@/components/stats-07";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -20,6 +25,7 @@ import {
 } from "@/lib/quotation";
 
 function QuotationsListInner({ orgId }: { orgId: number }) {
+  const router = useRouter();
   const { notify } = useApp();
   const [saved, setSaved] = React.useState<QuotationData[]>(() =>
     loadQuotations(orgId),
@@ -280,9 +286,18 @@ function QuotationsListInner({ orgId }: { orgId: number }) {
                     <tr
                       key={item.id}
                       data-state={selectedIds.has(item.id) ? "selected" : undefined}
-                      className="border-b border-border last:border-b-0 hover:bg-muted/20 data-[state=selected]:bg-muted/35"
+                      onClick={(event) => {
+                        if (isInteractiveRowClick(event.target)) return;
+                        router.push(
+                          `/quotations/view?id=${encodeURIComponent(item.id)}`,
+                        );
+                      }}
+                      className="cursor-pointer border-b border-border last:border-b-0 hover:bg-muted/20 data-[state=selected]:bg-muted/35"
                     >
-                      <td className="w-10 py-3 pl-4">
+                      <td
+                        className="w-10 py-3 pl-4"
+                        onClick={(event) => event.stopPropagation()}
+                      >
                         <Checkbox
                           checked={selectedIds.has(item.id)}
                           onCheckedChange={(checked) =>
@@ -292,7 +307,12 @@ function QuotationsListInner({ orgId }: { orgId: number }) {
                         />
                       </td>
                       <td className="px-4 py-3 font-medium text-foreground">
-                        {item.quotationNumber}
+                        <Link
+                          href={`/quotations/view?id=${encodeURIComponent(item.id)}`}
+                          className="hover:text-primary hover:underline"
+                        >
+                          {item.quotationNumber}
+                        </Link>
                       </td>
                       <td className="px-4 py-3 text-muted-foreground tabular-nums">
                         {item.quotationDate}
@@ -309,10 +329,10 @@ function QuotationsListInner({ orgId }: { orgId: number }) {
                       <td className="px-4 py-3">
                         <div className="flex justify-end gap-1">
                           <Link
-                            href={`/quotations/new?id=${encodeURIComponent(item.id)}&mode=preview`}
-                            aria-label={`Preview ${item.quotationNumber}`}
+                            href={`/quotations/view?id=${encodeURIComponent(item.id)}`}
+                            aria-label={`View ${item.quotationNumber}`}
                             className="icon-btn size-8"
-                            title="Preview & Print"
+                            title="View & Print"
                           >
                             <Eye className="size-4" aria-hidden="true" />
                           </Link>

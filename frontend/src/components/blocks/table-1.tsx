@@ -1,6 +1,8 @@
 "use client"
 
 import * as React from "react"
+import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { useCallback, type ReactNode } from "react"
 import {
   columnFilteringFeature,
@@ -30,6 +32,7 @@ import {
   Columns,
   Download,
   Ellipsis,
+  Eye,
   FileText,
   Pencil,
   Plus,
@@ -39,6 +42,7 @@ import {
 } from "lucide-react"
 
 import { useApp } from "@/components/AppProvider"
+import { isInteractiveRowClick } from "@/components/TableBulkBar"
 import Stats07 from "@/components/stats-07"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
@@ -149,7 +153,8 @@ function exportCsv(rows: Bill[]) {
 }
 
 export default function TableBlock() {
-  const { version, openNewBill, openEditBill, setPaid, notify, refresh } =
+  const router = useRouter()
+  const { version, setPaid, notify, refresh } =
     useApp()
 
   const [sorting, setSorting] = React.useState<SortingState>([
@@ -262,9 +267,12 @@ export default function TableBlock() {
                 </AvatarFallback>
               </Avatar>
               <div className="min-w-0">
-                <p className="truncate text-sm leading-tight font-medium text-foreground">
+                <Link
+                  href={`/invoices/${invoice.id}`}
+                  className="block truncate text-sm leading-tight font-medium text-foreground hover:text-primary hover:underline"
+                >
                   {invoice.title}
-                </p>
+                </Link>
                 <p className="truncate text-xs text-muted-foreground">
                   {invoice.vendor || invoice.category}
                 </p>
@@ -362,6 +370,12 @@ export default function TableBlock() {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-44">
+                  <DropdownMenuItem asChild>
+                    <Link href={`/invoices/${invoice.id}`}>
+                      <Eye aria-hidden="true" />
+                      View
+                    </Link>
+                  </DropdownMenuItem>
                   <DropdownMenuItem
                     onSelect={() => void setPaid(invoice, invoice.status !== "paid")}
                   >
@@ -377,7 +391,9 @@ export default function TableBlock() {
                       </>
                     )}
                   </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => openEditBill(invoice)}>
+                  <DropdownMenuItem
+                    onSelect={() => router.push(`/invoices/new?id=${invoice.id}`)}
+                  >
                     <Pencil aria-hidden="true" />
                     Edit
                   </DropdownMenuItem>
@@ -396,7 +412,7 @@ export default function TableBlock() {
         },
       },
     ],
-    [handleDeleteOne, openEditBill, setPaid]
+    [handleDeleteOne, router, setPaid]
   )
 
   const table = useTable({
@@ -532,9 +548,11 @@ export default function TableBlock() {
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <Button size="sm" onClick={openNewBill}>
-            <Plus className="size-3.5" aria-hidden="true" />
-            New invoice
+          <Button size="sm" asChild>
+            <Link href="/invoices/new">
+              <Plus className="size-3.5" aria-hidden="true" />
+              New invoice
+            </Link>
           </Button>
         </div>
       </div>
@@ -655,11 +673,21 @@ export default function TableBlock() {
                   <TableRow
                     key={row.id}
                     data-state={row.getIsSelected() ? "selected" : undefined}
-                    className="border-b border-border transition-colors duration-100 last:border-b-0 hover:bg-muted/30"
+                    onClick={(event) => {
+                      if (isInteractiveRowClick(event.target)) return
+                      router.push(`/invoices/${row.original.id}`)
+                    }}
+                    className="cursor-pointer border-b border-border transition-colors duration-100 last:border-b-0 hover:bg-muted/30"
                   >
                     {row.getVisibleCells().map((cell) => (
                       <TableCell
                         key={cell.id}
+                        onClick={
+                          cell.column.id === "select" ||
+                          cell.column.id === "actions"
+                            ? (event) => event.stopPropagation()
+                            : undefined
+                        }
                         className={cn(
                           "py-3",
                           cell.column.id === "select" && "pl-4",

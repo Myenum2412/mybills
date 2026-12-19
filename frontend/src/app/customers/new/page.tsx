@@ -3,13 +3,15 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, RotateCcw, Save } from "lucide-react";
+import { ArrowLeft, ImagePlus, RotateCcw, Save, Trash2 } from "lucide-react";
 
 import { useApp } from "@/components/AppProvider";
 import { useAuth } from "@/components/AuthProvider";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { initials } from "@/lib/format";
 import {
   createBlankCustomer,
   loadCustomers,
@@ -44,6 +46,54 @@ function CustomerFormInner({
     Boolean(initialId && loadCustomers(orgId).some((c) => c.id === initialId)),
   );
   const [errors, setErrors] = React.useState<Record<string, string>>({});
+  const [imageError, setImageError] = React.useState<string | null>(null);
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
+
+  function handleAvatarSelect(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      setImageError("Please select a valid image file (PNG, JPG, or WebP).");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setImageError("Image must be smaller than 5 MB.");
+      return;
+    }
+
+    setImageError(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === "string" ? reader.result : "";
+      if (!result) {
+        setImageError("Could not read image file.");
+        return;
+      }
+      const img = new window.Image();
+      img.onload = () => {
+        const maxSide = 400;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          setField("avatarDataUrl", result);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        setField("avatarDataUrl", canvas.toDataURL("image/jpeg", 0.84));
+      };
+      img.onerror = () => setImageError("Unsupported or corrupted image file.");
+      img.src = result;
+    };
+    reader.onerror = () => setImageError("Could not read image file.");
+    reader.readAsDataURL(file);
+  }
 
   function setField<K extends keyof CustomerData>(
     key: K,
@@ -128,6 +178,77 @@ function CustomerFormInner({
         className="w-full space-y-5"
         noValidate
       >
+        <section className="rounded-lg border border-border bg-card">
+          <div className="border-b border-border px-5 py-3.5">
+            <h2 className="text-sm font-semibold text-foreground">Avatar</h2>
+          </div>
+          <div className="flex flex-wrap items-center gap-4 p-5">
+            <Avatar className="size-20 shrink-0 border border-border after:hidden">
+              {form.avatarDataUrl ? (
+                <AvatarImage
+                  src={form.avatarDataUrl}
+                  alt={form.customerName || "Customer avatar"}
+                  className="object-cover"
+                />
+              ) : null}
+              <AvatarFallback className="bg-[var(--surface-2)] text-lg font-semibold text-foreground">
+                {initials(form.customerName || "CU")}
+              </AvatarFallback>
+            </Avatar>
+
+            <div className="min-w-0 flex-1 space-y-2">
+              <div>
+                <Label htmlFor="cu-avatar" className="text-sm font-medium">
+                  Customer Photo / Logo
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  PNG, JPG, or WebP up to 5 MB. Shown in the Avatar column and
+                  on the Customer Details page.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={fileInputRef}
+                  id="cu-avatar"
+                  type="file"
+                  accept="image/*"
+                  onChange={handleAvatarSelect}
+                  className="sr-only"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <ImagePlus className="size-3.5" aria-hidden="true" />
+                  {form.avatarDataUrl ? "Change image" : "Upload image"}
+                </Button>
+                {form.avatarDataUrl && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setField("avatarDataUrl", "");
+                      setImageError(null);
+                    }}
+                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  >
+                    <Trash2 className="size-3.5" aria-hidden="true" />
+                    Remove
+                  </Button>
+                )}
+              </div>
+              {imageError && (
+                <p className="text-xs text-destructive" role="alert">
+                  {imageError}
+                </p>
+              )}
+            </div>
+          </div>
+        </section>
+
         <section className="rounded-lg border border-border bg-card p-5 sm:p-6">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="grid gap-1.5 sm:col-span-2">

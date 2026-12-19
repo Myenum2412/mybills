@@ -16,6 +16,7 @@ export interface CustomerData {
   status: CustomerStatus;
   creditLimit: string;
   notes: string;
+  avatarDataUrl?: string;
 }
 
 export function createBlankCustomer(): CustomerData {
@@ -39,6 +40,7 @@ export function createBlankCustomer(): CustomerData {
     status: "Active",
     creditLimit: "",
     notes: "",
+    avatarDataUrl: "",
   };
 }
 

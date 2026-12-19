@@ -40,6 +40,14 @@ async fn main() -> Result<(), db::BoxError> {
         if inserted > 0 {
             tracing::info!("seeded {inserted} demo bills");
         }
+        let upgraded = db::upgrade_legacy_seed_bills(&pool).await?;
+        if upgraded > 0 {
+            tracing::info!("upgraded legacy seed bills with {upgraded} Indian business invoices");
+        }
+        let team_inserted = db::seed_demo_team(&pool).await?;
+        if team_inserted > 0 {
+            tracing::info!("seeded {team_inserted} demo team members");
+        }
     }
 
     let state = AppState {

@@ -4,6 +4,15 @@ import { Download, Trash2, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
+export function isInteractiveRowClick(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  return Boolean(
+    target.closest(
+      'a, button, input, select, textarea, [role="checkbox"], [role="menuitem"], [data-slot="checkbox"]',
+    ),
+  );
+}
+
 export function downloadTableCsv(
   filename: string,
   headers: string[],
